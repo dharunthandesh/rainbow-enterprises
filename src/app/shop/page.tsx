@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Search, SlidersHorizontal, ChevronDown, X, Sparkles, Check } from 'lucide-react';
+import { Search, SlidersHorizontal, ChevronDown, X, Sparkles, Check, Truck } from 'lucide-react';
 import { getCategories, mockCategories, mockProducts } from '@/lib/mockData';
 import { Product } from '@/lib/supabase';
 import { ProductCard } from '@/components/shop/ProductCard';
@@ -99,9 +99,10 @@ function ShopContent() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8 select-none">
       {/* Modern Store Hero Banner */}
       <div className="text-center space-y-3 py-8 px-4 sm:px-6 bg-gradient-to-b from-[#1e3b26]/8 via-muted/30 to-background rounded-3xl border border-border/80 shadow-xs relative overflow-hidden">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold tracking-wide">
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-          <span>100% Traditional &amp; Pure • Direct from Heritage Artisans</span>
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-950/10 border border-emerald-600/30 text-emerald-900 dark:text-emerald-300 text-xs font-bold tracking-wide">
+          <Truck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          <span className="font-extrabold">FREE Delivery Across India</span>
+          <span className="opacity-80 font-normal">on all orders above ₹499</span>
         </div>
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-brand font-black text-[#1e3b26] tracking-tight">
           Our Heritage <span className="font-serif-elegant italic font-normal text-[#b08953] tracking-normal">Collection</span>

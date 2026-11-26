@@ -121,18 +121,27 @@ export default async function ProductDetailPage({ params }: PageProps) {
           <PurchaseControls product={product} />
 
           {/* Logistics Trust Props */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-border text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <div className="flex items-center gap-2.5 bg-muted/20 border border-border p-3 rounded-xl">
-              <Truck className="h-5 w-5 text-primary flex-shrink-0" />
-              <span>Free Delivery over ₹500</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-4 border-t border-border text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <div className="flex items-center gap-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800/40 p-3 rounded-xl text-emerald-900 dark:text-emerald-300">
+              <Truck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <div>
+                <span className="block font-black">FREE Delivery Across India</span>
+                <span className="text-[10px] font-medium normal-case text-emerald-700 dark:text-emerald-400">On all orders above ₹499</span>
+              </div>
             </div>
             <div className="flex items-center gap-2.5 bg-muted/20 border border-border p-3 rounded-xl">
               <ShieldCheck className="h-5 w-5 text-primary flex-shrink-0" />
-              <span>Lab Certified 100% Pure</span>
+              <div>
+                <span className="block font-bold">Lab Certified Pure</span>
+                <span className="text-[10px] font-normal normal-case text-muted-foreground">Zero Preservatives</span>
+              </div>
             </div>
             <div className="flex items-center gap-2.5 bg-muted/20 border border-border p-3 rounded-xl">
               <RefreshCw className="h-5 w-5 text-primary flex-shrink-0" />
-              <span>7 Day Easy Return</span>
+              <div>
+                <span className="block font-bold">7-Day Easy Return</span>
+                <span className="text-[10px] font-normal normal-case text-muted-foreground">100% Guaranteed</span>
+              </div>
             </div>
           </div>
         </div>

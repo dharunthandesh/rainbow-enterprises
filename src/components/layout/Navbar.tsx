@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag, User, Menu, X, Sun, Moon, Search, LogOut } from 'lucide-react';
+import { ShoppingBag, User, Menu, X, Sun, Moon, Search, LogOut, Truck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCart } from '@/store/useCart';
 import { useAuth } from '@/store/useAuth';
@@ -75,7 +75,18 @@ export function Navbar() {
 
   return (
     <>
-      <header className={`fixed top-4 left-0 right-0 z-50 px-4 sm:px-6 lg:px-8 transition-all duration-300 pointer-events-none`}>
+      {/* Top Announcement Bar - FREE Delivery Across India */}
+      <div className="fixed top-0 left-0 right-0 z-50 bg-[#132c1c] text-[#f6d7b0] py-1 px-4 text-[10.5px] sm:text-xs font-bold tracking-wide text-center flex items-center justify-center gap-2 border-b border-[#254d31] shadow-xs select-none">
+        <div className="flex items-center gap-1.5">
+          <Truck className="h-3.5 w-3.5 text-amber-400" />
+          <span className="font-black text-white">FREE Delivery Across India</span>
+          <span className="text-[#f6d7b0] font-medium hidden xs:inline">on orders above ₹499</span>
+        </div>
+        <span className="hidden md:inline text-white/30">•</span>
+        <span className="hidden md:inline text-white/80 font-medium">Pan-India Express Dispatch in 24 Hours</span>
+      </div>
+
+      <header className={`fixed top-7 sm:top-8 left-0 right-0 z-50 px-4 sm:px-6 lg:px-8 transition-all duration-300 pointer-events-none`}>
         <div className={`pointer-events-auto mx-auto max-w-7xl bg-white/95 backdrop-blur-md rounded-2xl md:rounded-full border border-gray-200/60 shadow-md flex items-center justify-between py-3 px-3 sm:px-6 md:px-8 transition-all duration-300 ${isScrolled ? 'py-2.5 shadow-lg' : ''}`}>
           
           {/* Left: Brand Name / Logo */}

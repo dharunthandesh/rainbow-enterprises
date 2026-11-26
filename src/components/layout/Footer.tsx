@@ -23,10 +23,16 @@ export function Footer() {
               Bringing you nature&apos;s finest selection of organic products. Sourced directly from local farmers using traditional cold-pressed (vagai mara chekku) and chemical-free methods.
             </p>
 
-            {/* Trust badge */}
-            <div className="flex items-center gap-2 text-xs font-bold text-primary bg-primary/10 px-3.5 py-2 rounded-xl w-fit">
-              <ShieldCheck className="h-4 w-4" />
-              100% Authentic Organic RootsVeyr Products
+            {/* Trust badges */}
+            <div className="flex flex-col gap-2 pt-1">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 rounded-xl w-fit border border-emerald-200 dark:border-emerald-800/40 shadow-xs">
+                <Truck className="h-4 w-4 text-emerald-600" />
+                <span>FREE Delivery Across India (Orders Above ₹499)</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs font-bold text-primary bg-primary/10 px-3.5 py-2 rounded-xl w-fit">
+                <ShieldCheck className="h-4 w-4" />
+                <span>100% Authentic Organic RootsVeyr Products</span>
+              </div>
             </div>
 
             {/* Social Icons */}

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Star, ShoppingCart, Leaf, Check } from 'lucide-react';
+import { Star, ShoppingCart, Leaf, Check, Truck } from 'lucide-react';
 import { Product } from '@/lib/supabase';
 import { useCart } from '@/store/useCart';
 import { useToast } from '@/hooks/use-toast';
@@ -248,6 +248,10 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
                 Save ₹{savings.toFixed(0)}
               </span>
             )}
+            <div className="flex items-center gap-1 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400 pt-0.5">
+              <Truck className="h-3 w-3 flex-shrink-0" />
+              <span>FREE Delivery Across India</span>
+            </div>
           </div>
 
           <Button

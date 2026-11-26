@@ -30,7 +30,7 @@ export default async function Home() {
             { icon: <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M4 10a8 8 0 0 0 16 0v-2H4v2Z"/><path d="M12 4v4"/><path d="M10 2h4"/></svg>, label: 'Traditional Methods' },
             { icon: <FlaskConical className="h-3.5 w-3.5" />, label: 'Lab Tested for Purity' },
             { icon: <ShieldCheck className="h-3.5 w-3.5" />, label: 'No Added Preservatives' },
-            { icon: <Truck className="h-3.5 w-3.5" />, label: 'Pan India Delivery' },
+            { icon: <Truck className="h-3.5 w-3.5 text-amber-300" />, label: 'FREE Delivery Across India' },
           ] as { icon: React.ReactNode; label: string }[]).map((item, idx, arr) => (
             <React.Fragment key={idx}>
               <div className="flex items-center gap-2 text-white/90">

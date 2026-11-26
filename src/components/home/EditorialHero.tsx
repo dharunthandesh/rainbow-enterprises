@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ShoppingBag, ArrowRight, Star, Sparkles, Check, Plus } from 'lucide-react';
+import { ShoppingBag, ArrowRight, Star, Sparkles, Check, Plus, Truck } from 'lucide-react';
 import { Product } from '@/lib/supabase';
 import { useCart } from '@/store/useCart';
 import { useToast } from '@/hooks/use-toast';
@@ -266,9 +266,9 @@ export function EditorialHero() {
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </Link>
 
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm text-xs text-[#f6d7b0]">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span className="font-medium">100% Traditional &amp; Lab-Tested</span>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 backdrop-blur-sm text-xs text-emerald-200 shadow-sm">
+                <Truck className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="font-black">FREE Delivery Across India</span>
               </div>
             </div>
 
@@ -280,7 +280,10 @@ export function EditorialHero() {
                 <span className="text-white/40">/5 Rating</span>
               </div>
               <span className="w-1 h-1 rounded-full bg-white/20" />
-              <span className="text-white/70 font-medium">Pan-India Express Delivery</span>
+              <div className="flex items-center gap-1 text-emerald-300 font-bold">
+                <Truck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>FREE Pan-India Express Delivery</span>
+              </div>
             </div>
           </div>
 

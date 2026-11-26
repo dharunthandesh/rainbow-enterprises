@@ -15,7 +15,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <Navbar />
-      <main className="flex-grow pt-24">{children}</main>
+      <main className="flex-grow pt-28 sm:pt-32">{children}</main>
       <Footer />
     </>
   );
