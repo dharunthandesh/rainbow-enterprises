@@ -254,7 +254,7 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
             )}
             <div className="flex items-center gap-1 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400 pt-0.5">
               <Truck className="h-3 w-3 flex-shrink-0" />
-              <span>FREE Delivery Across India</span>
+              <span>Free Delivery on ₹500+</span>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { getBrowserSupabaseClient } from '@/lib/supabase';
+import { getBrowserSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import type { Product, Category } from '@/lib/supabase';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -67,6 +67,11 @@ export interface GetProductsOptions extends ProductQueryOptions {
 export async function getActiveClient(customClient?: SupabaseClient): Promise<SupabaseClient> {
   if (customClient) {
     return customClient;
+  }
+  if (!isSupabaseConfigured) {
+    throw new ProductQueryError(
+      'Store database connection is not configured for this environment (NEXT_PUBLIC_SUPABASE_URL / key missing or placeholder).'
+    );
   }
   return getBrowserSupabaseClient();
 }

@@ -204,4 +204,12 @@ test('storefront accuracy, COD cleanup, and accessibility attributes remain in p
   assert.equal(shopSrc.includes('htmlFor="shop-search"'), true);
   assert.equal(shopSrc.includes('htmlFor="shop-sort"'), true);
   assert.equal(faqSrc.includes('Cash on Delivery (COD) for eligible'), false);
+
+  const navSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/layout/Navbar.tsx'), 'utf8');
+  assert.equal(navSrc.includes('hidden xs:inline'), false);
+  assert.equal(navSrc.includes('FREE Delivery Across India'), true);
+  assert.equal(navSrc.includes('on orders of ₹500 and above'), true);
+  assert.equal(homeSrc.includes("'FREE Delivery Across India'"), false);
+  assert.equal(heroSrc.includes('₹500+'), true);
+  assert.equal(cardSrc.includes('₹500+'), true);
 });

@@ -67,10 +67,10 @@ export function Navbar() {
     <>
       {/* Top Announcement Bar - FREE Delivery Across India */}
       <div className="fixed top-0 left-0 right-0 z-50 bg-[#132c1c] text-[#f6d7b0] py-1 px-4 text-[10.5px] sm:text-xs font-bold tracking-wide text-center flex items-center justify-center gap-2 border-b border-[#254d31] shadow-xs select-none">
-        <div className="flex items-center gap-1.5">
-          <Truck className="h-3.5 w-3.5 text-amber-400" />
+        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
+          <Truck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
           <span className="font-black text-white">FREE Delivery Across India</span>
-          <span className="text-[#f6d7b0] font-medium hidden xs:inline">on orders of ₹500 and above</span>
+          <span className="text-[#f6d7b0] font-medium inline">on orders of ₹500 and above</span>
         </div>
         <span className="hidden md:inline text-white/30">•</span>
         <span className="hidden md:inline text-white/80 font-medium">Pan-India Express Dispatch in 24 Hours</span>

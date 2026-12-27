@@ -271,7 +271,7 @@ export function EditorialHero({ totalProductsCount }: { totalProductsCount?: num
 
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 backdrop-blur-sm text-xs text-emerald-200 shadow-sm">
                 <Truck className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-black">FREE Delivery Across India</span>
+                <span className="font-black">FREE Delivery on Orders ₹500+</span>
               </div>
             </div>
 

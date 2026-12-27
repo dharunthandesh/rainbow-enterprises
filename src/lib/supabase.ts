@@ -9,9 +9,10 @@ const supabasePublishableKey = (
 ).trim();
 
 // Fallback to client-side mocks if keys are not configured or are placeholder keys
-export const isSupabaseConfigured = 
-  !!supabaseUrl && 
-  !!supabasePublishableKey && 
+export const isSupabaseConfigured =
+  !!supabaseUrl &&
+  /^https?:\/\/[^/]+/i.test(supabaseUrl) &&
+  !!supabasePublishableKey &&
   !supabaseUrl.includes('placeholder-project-id') &&
   !supabaseUrl.includes('your-project-id') &&
   (supabasePublishableKey.startsWith('sb_publishable_') || supabasePublishableKey.startsWith('eyJ'));
