@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { getConfirmedProductionSiteUrl, isPreviewDeployment, NOINDEX_ROBOTS } from '@/lib/seo/site';
 import './globals.css';
 import { ToastContainer } from '@/components/ui/toast-container';
 import { AuthProvider } from '@/components/auth/AuthProvider';
@@ -9,7 +10,10 @@ const outfit = { variable: 'font-outfit' };
 const inter = { variable: 'font-inter' };
 const playfair = { variable: 'font-playfair' };
 
+const productionSiteUrl = getConfirmedProductionSiteUrl();
+
 export const metadata: Metadata = {
+  ...(productionSiteUrl ? { metadataBase: productionSiteUrl } : {}),
   title: 'Rainbow Enterprises | Premium Organic & Cold-Pressed Store',
   description:
     'Sustainably sourced, 100% natural organic products, traditional cold-pressed oils, rich desi cow ghee, rare honey, ancient millets, and healthy snacks from West Mambalam, Chennai.',
@@ -22,10 +26,12 @@ export const metadata: Metadata = {
     locale: 'en_IN',
     type: 'website',
   },
-  robots: {
-    index: true,
-    follow: true,
-  },
+  robots: isPreviewDeployment()
+    ? NOINDEX_ROBOTS
+    : {
+        index: true,
+        follow: true,
+      },
 };
 
 const jsonLd = {
@@ -37,21 +43,12 @@ const jsonLd = {
   email: 'raiinbow27@gmail.com',
   address: {
     '@type': 'PostalAddress',
-    streetAddress: 'S2, Second Floor, Vandikaran Street, West Mambalam',
+    streetAddress: 'No:1, Vandikaran St, opp. Srinivasa Theatre, Panneerselvam Nagar, West Mambalam',
     addressLocality: 'Chennai',
     addressRegion: 'Tamil Nadu',
     postalCode: '600033',
     addressCountry: 'IN',
   },
-  openingHoursSpecification: [
-    {
-      '@type': 'OpeningHoursSpecification',
-      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-      opens: '09:00',
-      closes: '19:00',
-    },
-  ],
-  priceRange: '₹₹',
 };
 
 export default function RootLayout({
@@ -60,8 +57,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${outfit.variable} ${inter.variable} ${playfair.variable} h-full scroll-smooth`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${outfit.variable} ${inter.variable} ${playfair.variable} h-full scroll-smooth`}>
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{document.documentElement.classList.remove('dark');localStorage.removeItem('theme');}catch(e){}`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Cormorant+Garamond:ital,wght@0,300..700;1,300..700&family=Alex+Brush&display=swap" rel="stylesheet" />

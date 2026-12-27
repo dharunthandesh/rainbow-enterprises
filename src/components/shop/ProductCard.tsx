@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Star, ShoppingCart, Leaf, Check, Truck } from 'lucide-react';
+import { ShoppingCart, Leaf, Check, Truck } from 'lucide-react';
+import { encodePublicAssetPath } from '@/lib/products';
 import { Product } from '@/lib/supabase';
-import { useCart } from '@/store/useCart';
+import { useCart, getCartRejectionMessage } from '@/store/useCart';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
@@ -41,29 +42,23 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
   }
 
   // Determine which images to display
-  const displayImages = activeVariant.images && activeVariant.images.length > 0
-    ? activeVariant.images
-    : activeVariant.image_url
-      ? [activeVariant.image_url]
-      : [];
+  const rawDisplayImages =
+    activeVariant.images && activeVariant.images.length > 0
+      ? activeVariant.images
+      : activeVariant.image_url
+        ? [activeVariant.image_url]
+        : [];
+  const displayImages = rawDisplayImages.map(encodePublicAssetPath);
 
   // When hovering on product card: switch images every 3 seconds (3000ms)
   useEffect(() => {
-    if (isHovering && displayImages.length > 1) {
-      // Advance to second image right on hover if starting on first
-      setHoveredImageIndex((prev) => (prev === 0 ? 1 : prev));
-
-      // Smooth 3-second slideshow interval
-      intervalRef.current = setInterval(() => {
-        setHoveredImageIndex((prev) => (prev + 1) % displayImages.length);
-      }, 3000);
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      setHoveredImageIndex(0);
+    if (!isHovering || displayImages.length <= 1) {
+      return;
     }
+
+    intervalRef.current = setInterval(() => {
+      setHoveredImageIndex((prev) => (prev + 1) % displayImages.length);
+    }, 3000);
 
     return () => {
       if (intervalRef.current) {
@@ -76,7 +71,16 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    addItem(activeVariant);
+    const added = addItem(activeVariant);
+    if (!added) {
+      const rejection = getCartRejectionMessage(activeVariant);
+      toast({
+        variant: 'destructive',
+        title: rejection.title,
+        description: rejection.description,
+      });
+      return;
+    }
     setIsAdded(true);
     setTimeout(() => setIsAdded(false), 1600);
     toast({
@@ -121,7 +125,12 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
         <Link
           href={`/shop/${activeVariant.slug}`}
           className="relative w-full pt-[100%] bg-gradient-to-b from-stone-50/50 to-stone-100/50 dark:from-stone-900/20 dark:to-stone-950/20 block overflow-hidden"
-          onMouseEnter={() => setIsHovering(true)}
+          onMouseEnter={() => {
+            if (displayImages.length > 1) {
+              setHoveredImageIndex((prev) => (prev === 0 ? 1 : prev));
+            }
+            setIsHovering(true);
+          }}
           onMouseLeave={() => {
             setIsHovering(false);
             setHoveredImageIndex(0);
@@ -133,7 +142,7 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
             <img
               key={img}
               src={img}
-              alt={`${activeVariant.name} - view ${idx + 1}`}
+              alt={`${activeVariant.name} (${activeVariant.weight}) - view ${idx + 1}`}
               className={`absolute inset-0 w-full h-full object-contain p-4 transition-all duration-700 ease-out ${
                 idx === hoveredImageIndex
                   ? 'opacity-100 scale-105'
@@ -192,13 +201,6 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
             <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest block">
               {activeVariant.weight} Pack
             </span>
-            <div className="flex items-center gap-1">
-              <div className="flex text-amber-400">
-                <Star className="h-3.5 w-3.5 fill-current" />
-              </div>
-              <span className="text-xs font-bold text-foreground">4.8</span>
-              <span className="text-[10px] text-muted-foreground font-medium">(120+)</span>
-            </div>
           </div>
 
           <Link href={`/shop/${activeVariant.slug}`}>
@@ -212,7 +214,9 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
             <div className="flex flex-wrap gap-1.5 pt-1">
               {allVariants.map((v) => (
                 <button
+                  type="button"
                   key={v.id}
+                  aria-pressed={activeVariant.id === v.id}
                   onClick={(e) => {
                     e.preventDefault();
                     setActiveVariant(v);
@@ -257,6 +261,7 @@ export function ProductCard({ product, variants = [] }: ProductCardProps) {
           <Button
             onClick={handleAddToCart}
             size="sm"
+            aria-label={`Add ${activeVariant.name} (${activeVariant.weight}) to cart`}
             className={`rounded-xl px-3.5 transition-all duration-300 font-bold flex items-center gap-1.5 ${
               isAdded
                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white scale-105'

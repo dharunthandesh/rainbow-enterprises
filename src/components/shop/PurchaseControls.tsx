@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Plus, Minus, ShoppingCart } from 'lucide-react';
 import { Product } from '@/lib/supabase';
-import { useCart } from '@/store/useCart';
+import { useCart, getCartRejectionMessage } from '@/store/useCart';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 
@@ -20,10 +20,31 @@ export function PurchaseControls({ product }: PurchaseControlsProps) {
   const handleDecrement = () => setQuantity((prev) => (prev > 1 ? prev - 1 : 1));
 
   const handleAddToCart = () => {
-    addItem(product, quantity);
+    const previousQty =
+      useCart.getState().items.find((item) => item.product.id === product.id)?.quantity ?? 0;
+
+    const added = addItem(product, quantity);
+    if (!added) {
+      const rejection = getCartRejectionMessage(product);
+      toast({
+        variant: 'destructive',
+        title: rejection.title,
+        description: rejection.description,
+      });
+      return;
+    }
+
+    const updatedQty =
+      useCart.getState().items.find((item) => item.product.id === product.id)?.quantity ?? 0;
+    const actualAddedQty = Math.max(0, updatedQty - previousQty);
+    const requestedQty = Math.floor(Number(quantity));
+    const wasClamped = actualAddedQty < requestedQty;
+
     toast({
-      title: 'Added to Cart',
-      description: `Added ${quantity} x ${product.name} (${product.weight}) to your cart.`,
+      title: wasClamped ? 'Added Available Stock to Cart' : 'Added to Cart',
+      description: wasClamped
+        ? `Only ${actualAddedQty} x ${product.name} (${product.weight}) could be added due to available stock (${updatedQty} total in cart).`
+        : `Added ${actualAddedQty} x ${product.name} (${product.weight}) to your cart.`,
     });
   };
 

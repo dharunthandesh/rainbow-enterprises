@@ -3,17 +3,17 @@
 import React from 'react';
 import { MapPin, Clock, Navigation, ExternalLink } from 'lucide-react';
 
-// Rainbow Enterprises — physical store location
+// VEYR ORGANICS / Rainbow Enterprises — physical store location
 const STORE = {
-  name: 'Rainbow Enterprises',
-  address: 'S2, Second Floor, Vandikaran Street, West Mambalam, Chennai – 600033',
-  lat: 13.0308828,
-  lng: 80.2240753,
-  mapsUrl:
-    'https://www.google.com/maps/place/Harith+Garden+And+Pest+Clinic/@13.0308828,80.2240753,17z',
-  // No API key needed — plain embed URL works via coordinates
+  name: 'VEYR ORGANICS (Chennai Store)',
+  address:
+    'No:1, Vandikaran St, opp. Srinivasa Theatre, Panneerselvam Nagar, West Mambalam, Chennai, Tamil Nadu 600033',
+  lat: 13.0308478,
+  lng: 80.2240819,
+  mapsUrl: 'https://maps.app.goo.gl/1U8Heb6paBpXJhgt6',
+  // Direct embed coordinates for Veyr Organics Chennai Store
   embedUrl:
-    'https://maps.google.com/maps?q=13.0308828,80.2240753&z=16&t=&ie=UTF8&iwloc=&output=embed',
+    'https://maps.google.com/maps?q=13.0308478,80.2240819&z=17&t=&ie=UTF8&iwloc=&output=embed',
 };
 
 interface StoreMapProps {
@@ -35,8 +35,9 @@ export function StoreMap({ height = 420, showInfoBar = true }: StoreMapProps) {
             </div>
             <div className="min-w-0">
               <p className="font-bold text-sm text-white leading-tight">{STORE.name}</p>
-              <p className="text-xs text-white/60 leading-snug mt-0.5 truncate">
-                S2, Second Floor, Vandikaran Street,<br />West Mambalam, Chennai – 600033
+              <p className="text-xs text-white/70 leading-snug mt-0.5">
+                No:1, Vandikaran St, opp. Srinivasa Theatre,<br />
+                Panneerselvam Nagar, West Mambalam, Chennai – 600033
               </p>
             </div>
           </div>

@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { executeValidatedProfileUpdate } from '@/lib/account/profile';
+import {
+  GENERIC_FORGOT_PASSWORD_MESSAGE,
+  getRecoveryRedirectUrl,
+  validatePasswordResetInput,
+} from '@/lib/auth/redirect';
+import { supabase } from '@/lib/supabase';
+import type { User, AuthChangeEvent, Session } from '@supabase/supabase-js';
 
 export interface UserProfile {
   id: string;
@@ -10,305 +17,448 @@ export interface UserProfile {
   isAdmin?: boolean;
 }
 
+interface SignUpResult {
+  needsEmailConfirmation: boolean;
+}
+
+interface PasswordResetRequestResult {
+  message: string;
+}
+
 interface AuthState {
   user: UserProfile | null;
+  authSessionSeq: number;
   isLoading: boolean;
+  isUpdatingProfile: boolean;
   isInitialized: boolean;
   initialize: () => Promise<void>;
   login: (email: string, password: string) => Promise<UserProfile>;
-  signup: (name: string, email: string, password: string) => Promise<void>;
+  signup: (name: string, email: string, password: string, phone?: string) => Promise<SignUpResult>;
   logout: () => Promise<void>;
-  updateProfile: (updatedProfile: { name: string; phone: string }) => Promise<void>;
+  updateProfile: (updatedProfile: { name: string; phone: string }) => Promise<{ name: string; phone: string }>;
+  requestPasswordReset: (email: string) => Promise<PasswordResetRequestResult>;
+  confirmPasswordReset: (password: string, confirmPassword: string) => Promise<void>;
 }
 
-interface MockUserRecord {
-  profile: UserProfile;
-  passwordHash: string; // simple plain text password for mock
-}
-
-const DEFAULT_MOCK_USER: MockUserRecord = {
-  profile: {
-    id: 'mock-amit',
-    name: 'Amit Sharma',
-    email: 'amit.sharma@example.com',
-    phone: '+91 98765 98765',
-    memberSince: 'January 2026',
-    isAdmin: true,
-  },
-  passwordHash: 'password123',
-};
-
-// Helper to get mock users from localStorage safely on client side
-const getMockUsers = (): MockUserRecord[] => {
-  if (typeof window === 'undefined') return [];
-  const stored = localStorage.getItem('rainbow-mock-users');
-  if (!stored) {
-    const defaultList = [DEFAULT_MOCK_USER];
-    localStorage.setItem('rainbow-mock-users', JSON.stringify(defaultList));
-    return defaultList;
-  }
+async function fetchUserProfile(user: User): Promise<UserProfile> {
   try {
-    return JSON.parse(stored);
-  } catch {
-    return [DEFAULT_MOCK_USER];
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('name, email, phone, is_admin, created_at')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    return {
+      id: user.id,
+      name: profile?.name || user.user_metadata?.full_name || user.email || '',
+      email: user.email || '',
+      phone: profile?.phone || user.user_metadata?.phone || '',
+      memberSince: new Date(profile?.created_at || user.created_at).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      }),
+      isAdmin: profile?.is_admin || false,
+    };
+  } catch (err) {
+    console.warn('[useAuth] Profile fetch failed, using auth user metadata:', err);
+    return {
+      id: user.id,
+      name: user.user_metadata?.full_name || user.email || '',
+      email: user.email || '',
+      phone: user.user_metadata?.phone || '',
+      memberSince: new Date(user.created_at).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      }),
+      isAdmin: false,
+    };
   }
-};
+}
+
+let initPromise: Promise<void> | null = null;
+let authListenerSubscribed = false;
+let authMutationCounter = 0;
+let authEventFetchCounter = 0;
+let profileUpdateSeq = 0;
+let inFlightLoginCount = 0;
+let authTransitionChain: Promise<void> = Promise.resolve();
+
+function enqueueAuthTransition<T>(task: () => Promise<T>): Promise<T> {
+  const next = authTransitionChain.then(task, task);
+  authTransitionChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
+  authSessionSeq: 0,
   isLoading: false,
+  isUpdatingProfile: false,
   isInitialized: false,
 
   initialize: async () => {
     if (get().isInitialized) return;
-    set({ isLoading: true });
+    if (initPromise) return initPromise;
 
-    if (isSupabaseConfigured) {
+    initPromise = (async () => {
+      const startMutationSeq = authMutationCounter;
+      set({ isLoading: true });
+
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session && session.user) {
-          // Fetch additional profile data
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('is_admin, phone')
-            .eq('id', session.user.id)
-            .maybeSingle();
+        // 1. Set up reactive auth state change subscription first so no events are lost
+        if (!authListenerSubscribed) {
+          authListenerSubscribed = true;
+          supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
+            if (event === 'SIGNED_OUT') {
+              const hadUser = get().user !== null;
+              if (hadUser) {
+                authMutationCounter += 1;
+                authEventFetchCounter += 1;
+                set((state) => ({
+                  user: null,
+                  isUpdatingProfile: false,
+                  isLoading: false,
+                  authSessionSeq: state.authSessionSeq + 1,
+                }));
+              }
+              return;
+            }
 
-          set({
-            user: {
-              id: session.user.id,
-              name: session.user.user_metadata?.full_name || session.user.email || '',
-              email: session.user.email || '',
-              phone: profile?.phone || session.user.user_metadata?.phone || '',
-              memberSince: new Date(session.user.created_at).toLocaleDateString('en-US', {
-                month: 'long',
-                year: 'numeric',
-              }),
-              isAdmin: profile?.is_admin || false,
-            },
+            if (session?.user) {
+              if (inFlightLoginCount > 0) {
+                return;
+              }
+              const mutAtEvent = authMutationCounter;
+              const fetchSeq = ++authEventFetchCounter;
+              const userProfile = await fetchUserProfile(session.user);
+              if (mutAtEvent !== authMutationCounter || fetchSeq !== authEventFetchCounter) {
+                return;
+              }
+              if (inFlightLoginCount > 0) {
+                return;
+              }
+              set((state) => {
+                const isSameActiveSession =
+                  state.user?.id === userProfile.id && event !== 'PASSWORD_RECOVERY';
+                return {
+                  user: userProfile,
+                  isLoading: false,
+                  authSessionSeq: isSameActiveSession
+                    ? state.authSessionSeq
+                    : state.authSessionSeq + 1,
+                };
+              });
+            }
           });
         }
 
-        // Set up subscription
-        supabase.auth.onAuthStateChange(async (_event, session) => {
-          if (session && session.user) {
-            const { data: profile } = await supabase
-              .from('profiles')
-              .select('is_admin, phone')
-              .eq('id', session.user.id)
-              .maybeSingle();
+        // 2. Read local session from cookies (@supabase/ssr)
+        const { data: { session } } = await supabase.auth.getSession();
+        if (startMutationSeq !== authMutationCounter) {
+          return;
+        }
 
-            set({
-              user: {
-                id: session.user.id,
-                name: session.user.user_metadata?.full_name || session.user.email || '',
-                email: session.user.email || '',
-                phone: profile?.phone || session.user.user_metadata?.phone || '',
-                memberSince: new Date(session.user.created_at).toLocaleDateString('en-US', {
-                  month: 'long',
-                  year: 'numeric',
-                }),
-                isAdmin: profile?.is_admin || false,
-              },
-              isLoading: false,
-            });
-          } else {
-            set({ user: null, isLoading: false });
+        if (session?.user) {
+          const userProfile = await fetchUserProfile(session.user);
+          if (startMutationSeq !== authMutationCounter) {
+            return;
           }
-        });
-      } catch (error) {
-        console.error('Error initializing Supabase auth:', error);
-      } finally {
-        set({ isInitialized: true, isLoading: false });
-      }
-    } else {
-      // Mock flow
-      if (typeof window !== 'undefined') {
-        // Seed default mock user if necessary
-        getMockUsers();
-        
-        const sessionStr = localStorage.getItem('rainbow-auth-session');
-        if (sessionStr) {
-          try {
-            const user = JSON.parse(sessionStr);
-            set({ user });
-          } catch {
-            localStorage.removeItem('rainbow-auth-session');
+          set((state) => ({
+            user: userProfile,
+            authSessionSeq: state.user?.id === userProfile.id ? state.authSessionSeq : state.authSessionSeq + 1,
+          }));
+        } else {
+          // 3. Fallback: verify with getUser()
+          const { data: { user } } = await supabase.auth.getUser();
+          if (startMutationSeq !== authMutationCounter) {
+            return;
+          }
+          if (user) {
+            const userProfile = await fetchUserProfile(user);
+            if (startMutationSeq !== authMutationCounter) {
+              return;
+            }
+            set((state) => ({
+              user: userProfile,
+              authSessionSeq: state.user?.id === userProfile.id ? state.authSessionSeq : state.authSessionSeq + 1,
+            }));
+          } else if (!get().user) {
+            set({ user: null });
           }
         }
+      } catch (error) {
+        console.error('[useAuth.initialize] Error initializing Supabase auth:', error);
+        if (startMutationSeq === authMutationCounter && !get().user) {
+          set({ user: null });
+        }
+      } finally {
+        set((state) => ({
+          isInitialized: true,
+          isLoading: startMutationSeq === authMutationCounter ? false : state.isLoading,
+        }));
+        initPromise = null;
       }
-      set({ isInitialized: true, isLoading: false });
-    }
+    })();
+
+    return initPromise;
   },
 
   login: async (email, password) => {
+    const myMutationSeq = ++authMutationCounter;
+    authEventFetchCounter += 1;
     set({ isLoading: true });
-    try {
-      if (isSupabaseConfigured) {
-        const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void fetch('/api/auth/recovery-status', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      }).catch(() => undefined);
+    }
+
+    return enqueueAuthTransition(async () => {
+      if (myMutationSeq !== authMutationCounter) {
+        throw new Error('Authentication request was superseded by a newer action.');
+      }
+
+      inFlightLoginCount += 1;
+      try {
+        const { data: authData, error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+
         if (error) throw error;
-        
         if (!authData.user) throw new Error('No user returned from authentication.');
 
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('is_admin, phone')
-          .eq('id', authData.user.id)
-          .maybeSingle();
-
-        const loggedInUser: UserProfile = {
-          id: authData.user.id,
-          name: authData.user.user_metadata?.full_name || authData.user.email || '',
-          email: authData.user.email || '',
-          phone: profile?.phone || authData.user.user_metadata?.phone || '',
-          memberSince: new Date(authData.user.created_at).toLocaleDateString('en-US', {
-            month: 'long',
-            year: 'numeric',
-          }),
-          isAdmin: profile?.is_admin || false,
-        };
-
-        set({ user: loggedInUser });
-        return loggedInUser;
-      } else {
-        // Mock flow login validation
-        await new Promise((resolve) => setTimeout(resolve, 800)); // Simulate networking delay
-        const users = getMockUsers();
-        const found = users.find(
-          (u) => u.profile.email.toLowerCase() === email.toLowerCase() && u.passwordHash === password
-        );
-        
-        if (!found) {
-          throw new Error('Invalid email or password. Hint: Use amit.sharma@example.com / password123');
+        if (myMutationSeq !== authMutationCounter) {
+          throw new Error('Authentication request was superseded by a newer action.');
         }
 
-        localStorage.setItem('rainbow-auth-session', JSON.stringify(found.profile));
-        set({ user: found.profile });
-        return found.profile;
+        const loggedInUser = await fetchUserProfile(authData.user);
+        if (myMutationSeq !== authMutationCounter) {
+          throw new Error('Authentication request was superseded by a newer action.');
+        }
+
+        set((state) => ({
+          user: loggedInUser,
+          isLoading: false,
+          isUpdatingProfile: false,
+          authSessionSeq: state.authSessionSeq + 1,
+        }));
+        return loggedInUser;
+      } catch (err) {
+        if (myMutationSeq === authMutationCounter) {
+          set({ isLoading: false });
+        }
+        throw err;
+      } finally {
+        inFlightLoginCount = Math.max(0, inFlightLoginCount - 1);
       }
-    } finally {
-      set({ isLoading: false });
-    }
+    });
   },
 
-  signup: async (name, email, password) => {
+  signup: async (name, email, password, phone = '') => {
+    const myMutationSeq = ++authMutationCounter;
+    authEventFetchCounter += 1;
     set({ isLoading: true });
-    try {
-      if (isSupabaseConfigured) {
-        const { error } = await supabase.auth.signUp({
-          email,
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void fetch('/api/auth/recovery-status', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      }).catch(() => undefined);
+    }
+
+    return enqueueAuthTransition(async () => {
+      try {
+        if (myMutationSeq !== authMutationCounter) {
+          throw new Error('Authentication request was superseded by a newer action.');
+        }
+
+        const siteUrl = typeof window !== 'undefined' ? window.location.origin : '';
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
           password,
           options: {
             data: {
-              full_name: name,
+              full_name: name.trim(),
+              phone: phone.trim(),
             },
-            emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? window.location.origin}/auth/callback`,
+            emailRedirectTo: `${siteUrl}/auth/callback`,
           },
         });
+
         if (error) throw error;
-      } else {
-        // Mock flow signup validation
-        await new Promise((resolve) => setTimeout(resolve, 800)); // Simulate networking delay
-        const users = getMockUsers();
-        const exists = users.some((u) => u.profile.email.toLowerCase() === email.toLowerCase());
-        if (exists) {
-          throw new Error('An account with this email already exists.');
+
+        const needsEmailConfirmation = !data.session;
+
+        if (data.session && data.user && myMutationSeq === authMutationCounter) {
+          const newUser = await fetchUserProfile(data.user);
+          if (myMutationSeq === authMutationCounter) {
+            set((state) => ({
+              user: newUser,
+              isUpdatingProfile: false,
+              authSessionSeq: state.authSessionSeq + 1,
+            }));
+          }
         }
 
-        const newUser: UserProfile = {
-          id: Math.random().toString(36).substring(2, 9),
-          name,
-          email,
-          phone: '',
-          memberSince: new Date().toLocaleDateString('en-US', {
-            month: 'long',
-            year: 'numeric',
-          }),
-        };
-
-        const newRecord: MockUserRecord = {
-          profile: newUser,
-          passwordHash: password,
-        };
-
-        localStorage.setItem('rainbow-mock-users', JSON.stringify([...users, newRecord]));
-        localStorage.setItem('rainbow-auth-session', JSON.stringify(newUser));
-        set({ user: newUser });
+        return { needsEmailConfirmation };
+      } finally {
+        if (myMutationSeq === authMutationCounter) {
+          set({ isLoading: false });
+        }
       }
-    } finally {
-      set({ isLoading: false });
-    }
+    });
   },
 
   logout: async () => {
-    set({ isLoading: true });
-    try {
-      if (isSupabaseConfigured) {
+    const myMutationSeq = ++authMutationCounter;
+    authEventFetchCounter += 1;
+    // Immediately revoke local session state and advance session generation so stale responses cannot apply.
+    set((state) => ({
+      user: null,
+      isUpdatingProfile: false,
+      isLoading: true,
+      authSessionSeq: state.authSessionSeq + 1,
+    }));
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void fetch('/api/auth/recovery-status', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      }).catch(() => undefined);
+    }
+
+    return enqueueAuthTransition(async () => {
+      try {
         const { error } = await supabase.auth.signOut();
         if (error) throw error;
-      } else {
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('rainbow-auth-session');
+      } catch (err) {
+        console.error('[useAuth.logout] Sign out error:', err);
+      } finally {
+        if (myMutationSeq === authMutationCounter) {
+          set({ user: null, isUpdatingProfile: false, isLoading: false });
         }
       }
-      set({ user: null });
-    } finally {
-      set({ isLoading: false });
-    }
+    });
   },
 
   updateProfile: async (updatedProfile) => {
     const currentUser = get().user;
+    const startSessionSeq = get().authSessionSeq;
     if (!currentUser) throw new Error('No user is currently logged in.');
+    if (get().isUpdatingProfile) {
+      throw new Error('A profile update is already in progress.');
+    }
 
-    set({ isLoading: true });
+    const myProfileSeq = ++profileUpdateSeq;
+    set({ isLoading: true, isUpdatingProfile: true });
     try {
-      if (isSupabaseConfigured) {
-        const { error } = await supabase.auth.updateUser({
-          data: {
-            full_name: updatedProfile.name,
-            phone: updatedProfile.phone,
-          },
-        });
-        if (error) throw error;
+      const normalized = await executeValidatedProfileUpdate(updatedProfile, {
+        userId: currentUser.id,
+        persistProfileRow: async (userId, data) => {
+          const { data: updatedRow, error: profileError } = await supabase
+            .from('profiles')
+            .update({
+              name: data.name,
+              phone: data.phone,
+            })
+            .eq('id', userId)
+            .select('name, phone')
+            .maybeSingle();
 
-        set({
-          user: {
-            ...currentUser,
-            name: updatedProfile.name,
-            phone: updatedProfile.phone,
-          },
-        });
-      } else {
-        // Mock profile update
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        const updatedUser: UserProfile = {
-          ...currentUser,
-          name: updatedProfile.name,
-          phone: updatedProfile.phone,
-        };
-
-        // Update database lists
-        const users = getMockUsers();
-        const updatedUsers = users.map((u) => {
-          if (u.profile.id === currentUser.id) {
+          if (profileError) {
+            return { ok: false, error: profileError.message };
+          }
+          if (!updatedRow) {
             return {
-              ...u,
-              profile: updatedUser,
+              ok: false,
+              error: 'Unable to save profile updates. Please sign in again and retry.',
             };
           }
-          return u;
-        });
+          return { ok: true };
+        },
+        syncAuthMetadata: async (data) => {
+          if (get().user?.id !== currentUser.id || get().authSessionSeq !== startSessionSeq) {
+            return { ok: false, error: 'Account session changed while saving profile updates.' };
+          }
+          const { error: authError } = await supabase.auth.updateUser({
+            data: {
+              full_name: data.name,
+              phone: data.phone,
+            },
+          });
+          if (authError) {
+            return { ok: false, error: authError.message };
+          }
+          return { ok: true };
+        },
+      });
 
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('rainbow-mock-users', JSON.stringify(updatedUsers));
-          localStorage.setItem('rainbow-auth-session', JSON.stringify(updatedUser));
-        }
-
-        set({ user: updatedUser });
+      if (get().user?.id !== currentUser.id || get().authSessionSeq !== startSessionSeq) {
+        throw new Error('Account session changed while saving profile updates.');
       }
+
+      set({
+        user: {
+          ...currentUser,
+          name: normalized.name,
+          phone: normalized.phone,
+        },
+      });
+
+      return normalized;
     } finally {
-      set({ isLoading: false });
+      if (myProfileSeq === profileUpdateSeq) {
+        set({ isLoading: false, isUpdatingProfile: false });
+      }
+    }
+  },
+
+  requestPasswordReset: async (email) => {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+      throw new Error('Please enter a valid email address.');
+    }
+
+    const siteOrigin =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    const redirectTo = getRecoveryRedirectUrl(siteOrigin);
+
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+      redirectTo,
+    });
+
+    if (error) {
+      const msg = (error.message || '').toLowerCase();
+      if (msg.includes('rate limit') || msg.includes('too many') || msg.includes('network') || msg.includes('fetch')) {
+        throw new Error('Unable to process password reset requests right now. Please wait a moment and try again.');
+      }
+    }
+
+    return {
+      message: GENERIC_FORGOT_PASSWORD_MESSAGE,
+    };
+  },
+
+  confirmPasswordReset: async (password, confirmPassword) => {
+    const check = validatePasswordResetInput(password, confirmPassword);
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: check.password,
+    });
+
+    if (error) {
+      throw error;
     }
   },
 }));

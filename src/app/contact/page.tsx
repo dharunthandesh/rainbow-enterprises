@@ -10,31 +10,38 @@ import {
   Phone, 
   MapPin, 
   ChevronRight, 
-  Send,
-  Loader2,
-  Clock
+  Clock,
+  MessageCircle,
+  ExternalLink
 } from 'lucide-react';
+import {
+  buildContactWhatsAppMessage,
+  buildContactWhatsAppUrl,
+  VERIFIED_BUSINESS_PHONE_DISPLAY,
+} from '@/lib/contact/whatsapp';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { StoreMap } from '@/components/ui/StoreMap';
 
 const contactSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  email: z.string().email('Please enter a valid email address'),
-  subject: z.string().min(4, 'Subject must be at least 4 characters'),
-  message: z.string().min(10, 'Message must be at least 10 characters'),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters'),
+  email: z.string().trim().email('Please enter a valid email address'),
+  subject: z.string().trim().min(4, 'Subject must be at least 4 characters'),
+  message: z.string().trim().min(10, 'Message must be at least 10 characters'),
 });
 
 type ContactFormValues = z.infer<typeof contactSchema>;
 
 export default function ContactPage() {
   const { toast } = useToast();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [preparedEnquiry, setPreparedEnquiry] = useState<{
+    whatsappUrl: string;
+    messagePreview: string;
+  } | null>(null);
 
   const {
     register,
     handleSubmit,
-    reset,
     formState: { errors },
   } = useForm<ContactFormValues>({
     resolver: zodResolver(contactSchema),
@@ -46,16 +53,19 @@ export default function ContactPage() {
     },
   });
 
-  const onSubmit = async (values: ContactFormValues) => {
-    setIsSubmitting(true);
-    // Simulate API request
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    setIsSubmitting(false);
+  const onSubmit = (values: ContactFormValues) => {
+    const whatsappUrl = buildContactWhatsAppUrl(values);
+    const messagePreview = buildContactWhatsAppMessage(values);
+    setPreparedEnquiry({ whatsappUrl, messagePreview });
+
+    if (typeof window !== 'undefined') {
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    }
+
     toast({
-      title: 'Message Sent Successfully!',
-      description: `Thank you ${values.name}, our team will contact you shortly regarding: ${values.subject}.`,
+      title: 'Opening WhatsApp Enquiry',
+      description: `Your message is pre-filled for ${VERIFIED_BUSINESS_PHONE_DISPLAY}. Tap Send inside WhatsApp to deliver it.`,
     });
-    reset();
   };
 
   return (
@@ -118,10 +128,12 @@ export default function ContactPage() {
               <div className="space-y-0.5">
                 <h4 className="font-bold text-sm">Main Office & Store</h4>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  S2, Second Floor, Vandikaran Street,<br />West Mambalam, Chennai – 600033
+                  No:1, Vandikaran St, opp. Srinivasa Theatre,<br />
+                  Panneerselvam Nagar, West Mambalam,<br />
+                  Chennai, Tamil Nadu 600033
                 </p>
                 <a
-                  href="https://www.google.com/maps/place/Harith+Garden+And+Pest+Clinic/@13.0308828,80.2240753,17z"
+                  href="https://maps.app.goo.gl/1U8Heb6paBpXJhgt6"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs font-semibold text-primary hover:underline mt-1 inline-block"
@@ -145,68 +157,143 @@ export default function ContactPage() {
 
         {/* Contact Form */}
         <div className="lg:col-span-7 bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-md">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {preparedEnquiry ? (
+            <div className="space-y-5 py-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-700 text-xs font-bold border border-emerald-500/20">
+                  <MessageCircle className="h-4 w-4" />
+                  WhatsApp Enquiry Prepared
+                </div>
+                <h3 className="text-xl font-bold text-[#1e3b26]">
+                  Complete Your Message on WhatsApp
+                </h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  We have prepared your enquiry for WhatsApp ({VERIFIED_BUSINESS_PHONE_DISPLAY}). Your message is only sent once you press <strong>Send</strong> inside WhatsApp. If the WhatsApp tab was blocked, use the button below.
+                </p>
+              </div>
+
+              <div className="bg-muted/40 border border-border rounded-2xl p-4 text-xs font-mono text-foreground whitespace-pre-line leading-relaxed">
+                {preparedEnquiry.messagePreview}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <a
+                  href={preparedEnquiry.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#20ba59] text-white font-semibold px-6 py-3.5 rounded-xl text-sm shadow-sm transition-colors"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Open WhatsApp ({VERIFIED_BUSINESS_PHONE_DISPLAY})
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPreparedEnquiry(null)}
+                  className="px-6 py-3.5 rounded-xl text-sm font-semibold"
+                >
+                  Edit Enquiry
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="contact-name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Your Name
+                  </label>
+                  <input
+                    id="contact-name"
+                    {...register('name')}
+                    type="text"
+                    aria-invalid={Boolean(errors.name)}
+                    aria-describedby={errors.name ? 'contact-name-error' : undefined}
+                    placeholder="John Doe"
+                    className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
+                  />
+                  {errors.name && (
+                    <p id="contact-name-error" role="alert" className="text-xs text-destructive">
+                      {errors.name.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="contact-email" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Email Address
+                  </label>
+                  <input
+                    id="contact-email"
+                    {...register('email')}
+                    type="email"
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={errors.email ? 'contact-email-error' : undefined}
+                    placeholder="john@example.com"
+                    className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
+                  />
+                  {errors.email && (
+                    <p id="contact-email-error" role="alert" className="text-xs text-destructive">
+                      {errors.email.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Your Name</label>
+                <label htmlFor="contact-subject" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Subject
+                </label>
                 <input
-                  {...register('name')}
+                  id="contact-subject"
+                  {...register('subject')}
                   type="text"
-                  placeholder="John Doe"
+                  aria-invalid={Boolean(errors.subject)}
+                  aria-describedby={errors.subject ? 'contact-subject-error' : undefined}
+                  placeholder="Product Inquiry, Wholesale, Partnership"
                   className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
                 />
-                {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+                {errors.subject && (
+                  <p id="contact-subject-error" role="alert" className="text-xs text-destructive">
+                    {errors.subject.message}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Email Address</label>
-                <input
-                  {...register('email')}
-                  type="email"
-                  placeholder="john@example.com"
+                <label htmlFor="contact-message" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Message
+                </label>
+                <textarea
+                  id="contact-message"
+                  {...register('message')}
+                  rows={5}
+                  aria-invalid={Boolean(errors.message)}
+                  aria-describedby={errors.message ? 'contact-message-error' : undefined}
+                  placeholder="Describe your query in detail..."
                   className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
                 />
-                {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+                {errors.message && (
+                  <p id="contact-message-error" role="alert" className="text-xs text-destructive">
+                    {errors.message.message}
+                  </p>
+                )}
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Subject</label>
-              <input
-                {...register('subject')}
-                type="text"
-                placeholder="Product Inquiry, Wholesale, Partnership"
-                className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
-              />
-              {errors.subject && <p className="text-xs text-destructive">{errors.subject.message}</p>}
-            </div>
+              <p className="text-xs text-muted-foreground">
+                Submitting opens WhatsApp ({VERIFIED_BUSINESS_PHONE_DISPLAY}) with your formatted enquiry so you can review and send it directly.
+              </p>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Message</label>
-              <textarea
-                {...register('message')}
-                rows={5}
-                placeholder="Describe your query in detail..."
-                className="w-full px-4 py-3 bg-muted/40 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
-              />
-              {errors.message && <p className="text-xs text-destructive">{errors.message.message}</p>}
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full bg-primary hover:bg-primary/95 text-primary-foreground font-semibold py-6 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-primary/25"
-            >
-              {isSubmitting ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <>
-                  <Send className="h-4.5 w-4.5" />
-                  Send Message
-                </>
-              )}
-            </Button>
-          </form>
+              <Button
+                type="submit"
+                className="w-full bg-primary hover:bg-primary/95 text-primary-foreground font-semibold py-6 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-primary/25 cursor-pointer"
+              >
+                <MessageCircle className="h-4.5 w-4.5" />
+                Continue to WhatsApp Enquiry
+              </Button>
+            </form>
+          )}
         </div>
       </section>
 

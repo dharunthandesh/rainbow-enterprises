@@ -44,10 +44,15 @@ export default function AdminLoginPage() {
     setIsSubmitting(true);
     setError('');
     try {
-      await login(values.email, values.password);
-      // After login, useEffect above will redirect based on isAdmin
+      const loggedInUser = await login(values.email, values.password);
+      if (!loggedInUser.isAdmin) {
+        setError('Access denied: You do not have administrative privileges.');
+        await useAuth.getState().logout();
+        return;
+      }
+      router.replace('/admin/dashboard');
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Login failed. Please try again.';
+      const message = err instanceof Error ? err.message : 'Login failed. Please check your credentials.';
       setError(message);
     } finally {
       setIsSubmitting(false);
@@ -158,8 +163,8 @@ export default function AdminLoginPage() {
           </form>
 
           <div className="mt-6 pt-5 border-t border-white/10 text-center">
-            <p className="text-xs text-white/25">
-              Mock credentials: <span className="text-white/40 font-mono">amit.sharma@example.com</span> / <span className="text-white/40 font-mono">password123</span>
+            <p className="text-xs text-white/40">
+              Use your assigned Rainbow Enterprises administrator credentials.
             </p>
           </div>
         </div>

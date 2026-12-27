@@ -1,15 +1,17 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag, User, Menu, X, Sun, Moon, Search, LogOut, Truck } from 'lucide-react';
+import { ShoppingBag, User, Menu, X, Search, LogOut, Truck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCart } from '@/store/useCart';
 import { useAuth } from '@/store/useAuth';
 import { Button } from '@/components/ui/button';
 import { CartDrawer } from '../shop/CartDrawer';
 import { AuthModal } from '../auth/AuthModal';
+
+const emptySubscribe = () => () => {};
 
 export function Navbar() {
   const pathname = usePathname();
@@ -18,10 +20,11 @@ export function Navbar() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isDark, setIsDark] = useState(false);
-  const cartCount = useCart((state) => state.getCartCount());
-  const user = useAuth((state) => state.user);
-
+  const isHydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const rawCartCount = useCart((state) => state.getCartCount());
+  const rawUser = useAuth((state) => state.user);
+  const cartCount = isHydrated ? rawCartCount : 0;
+  const user = isHydrated ? rawUser : null;
 
   // Handle scroll effect
   useEffect(() => {
@@ -32,34 +35,21 @@ export function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Handle Theme Toggle
+  // Ensure permanent crisp light theme
   useEffect(() => {
-    const isLocalDark = localStorage.getItem('theme') === 'dark';
-    if (isLocalDark) {
-      document.documentElement.classList.add('dark');
-    }
-    setTimeout(() => {
-      setIsDark(isLocalDark);
-    }, 0);
-  }, []);
-
-  const toggleTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    if (nextDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
+    if (typeof window !== 'undefined') {
       document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
+      try {
+        localStorage.removeItem('theme');
+      } catch {}
     }
-  };
+  }, []);
 
   const navLinks = [
     { name: 'Home', href: '/' },
     { name: 'Products', href: '/shop' },
-    { name: 'Food Lab', href: '/food-lab' },
-    { name: 'Wellness', href: '/wellness' },
+    { name: 'Wellness & Lab', href: '/wellness' },
+    { name: 'Corporate Gifting', href: '/corporate-gifting' },
     { name: 'Our Story', href: '/about' },
     { name: 'Contact', href: '/contact' },
   ];
@@ -80,7 +70,7 @@ export function Navbar() {
         <div className="flex items-center gap-1.5">
           <Truck className="h-3.5 w-3.5 text-amber-400" />
           <span className="font-black text-white">FREE Delivery Across India</span>
-          <span className="text-[#f6d7b0] font-medium hidden xs:inline">on orders above ₹499</span>
+          <span className="text-[#f6d7b0] font-medium hidden xs:inline">on orders of ₹500 and above</span>
         </div>
         <span className="hidden md:inline text-white/30">•</span>
         <span className="hidden md:inline text-white/80 font-medium">Pan-India Express Dispatch in 24 Hours</span>
@@ -159,10 +149,11 @@ export function Navbar() {
           {/* Right: Action Buttons */}
           <div className="flex items-center gap-1 sm:gap-2">
             {/* Search */}
-            <Link href="/shop">
+            <Link href="/shop" aria-label="Search organic products">
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Search organic products"
                 className="hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer animate-none"
               >
                 <Search className="h-4.5 w-4.5" />
@@ -175,6 +166,8 @@ export function Navbar() {
                 <Button
                   variant="ghost"
                   onClick={() => setIsProfileOpen(!isProfileOpen)}
+                  aria-label="Account menu"
+                  aria-expanded={isProfileOpen}
                   className="hover:bg-[#1e3b26]/10 rounded-full text-[#1e3b26] h-8.5 w-8.5 font-bold text-xs bg-[#1e3b26]/5 border border-[#1e3b26]/10 flex items-center justify-center cursor-pointer select-none p-0"
                 >
                   {getInitials(user.name)}
@@ -251,6 +244,7 @@ export function Navbar() {
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsAuthOpen(true)}
+                aria-label="Sign in or create account"
                 className="hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer"
               >
                 <User className="h-4.5 w-4.5" />
@@ -262,6 +256,7 @@ export function Navbar() {
               variant="ghost"
               size="icon"
               onClick={() => setIsCartOpen(true)}
+              aria-label={`Shopping cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}`}
               className="hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] relative h-8.5 w-8.5 cursor-pointer"
             >
               <ShoppingBag className="h-4.5 w-4.5" />
@@ -270,25 +265,13 @@ export function Navbar() {
               </span>
             </Button>
 
-            {/* Theme Toggle (optional but hidden on mobile/tablet) */}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={toggleTheme}
-              className="hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 hidden md:flex cursor-pointer"
-            >
-              {isDark ? (
-                <Sun className="h-4 w-4 text-amber-500" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </Button>
-
             {/* Mobile menu toggle — only visible on small screens */}
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={isMobileMenuOpen}
               className="md:hidden hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer animate-none"
             >
               {isMobileMenuOpen ? (

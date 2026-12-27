@@ -1,7 +1,17 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import { ShieldCheck, Heart, Leaf, Users, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
+import { WhyChooseRootsVeyr } from '@/components/home/WhyChooseRootsVeyr';
+
+export const metadata: Metadata = buildPublicPageMetadata({
+  title: 'Our Story & Philosophy | Rainbow Enterprises',
+  description:
+    'Learn how Rainbow Enterprises partners with South Indian farmers to deliver traditional wood-pressed oils, bilona ghee, and pure forest honey since 2015.',
+  pathname: '/about',
+});
 
 export default function AboutPage() {
   return (
@@ -46,6 +56,9 @@ export default function AboutPage() {
           </p>
         </div>
       </section>
+
+      {/* Why Choose Roots Veyr & Raaki Eco Farm */}
+      <WhyChooseRootsVeyr />
 
       {/* Our Values Grid */}
       <section className="bg-muted/30 py-16 border-y border-border">

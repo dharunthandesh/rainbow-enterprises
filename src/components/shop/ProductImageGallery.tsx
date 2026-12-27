@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { encodePublicAssetPath } from '@/lib/products';
 
 interface ProductImageGalleryProps {
   images: string[];
@@ -46,7 +47,7 @@ export function ProductImageGallery({ images, name }: ProductImageGalleryProps) 
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={img}
-            src={img}
+            src={encodePublicAssetPath(img)}
             alt={`${name} - View ${idx + 1}`}
             className={`absolute inset-0 w-full h-full object-cover transition-all duration-500 ${
               idx === activeIndex
@@ -110,8 +111,11 @@ export function ProductImageGallery({ images, name }: ProductImageGalleryProps) 
         <div className="flex flex-wrap gap-2.5 sm:gap-3">
           {images.map((img, idx) => (
             <button
+              type="button"
               key={idx}
               onClick={() => setActiveIndex(idx)}
+              aria-label={`Show ${name} image ${idx + 1}`}
+              aria-pressed={idx === activeIndex}
               className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 transition-all duration-200 bg-muted flex-shrink-0 ${
                 activeIndex === idx
                   ? 'border-[#1e3b26] ring-2 ring-[#1e3b26]/15 shadow-md scale-105'
@@ -120,7 +124,7 @@ export function ProductImageGallery({ images, name }: ProductImageGalleryProps) 
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={img}
+                src={encodePublicAssetPath(img)}
                 alt={`${name} thumbnail ${idx + 1}`}
                 className="w-full h-full object-cover"
               />

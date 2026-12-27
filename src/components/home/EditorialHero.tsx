@@ -3,9 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ShoppingBag, ArrowRight, Star, Sparkles, Check, Plus, Truck } from 'lucide-react';
+import { ArrowRight, Check, Plus, Truck } from 'lucide-react';
 import { Product } from '@/lib/supabase';
-import { useCart } from '@/store/useCart';
+import { useCart, getCartRejectionMessage } from '@/store/useCart';
 import { useToast } from '@/hooks/use-toast';
 
 interface TopProductItem {
@@ -27,7 +27,6 @@ interface TopProductItem {
   created_at: string;
   accentColor: string;
   highlightTag: string;
-  rating: number;
 }
 
 const TOP_PRODUCTS: TopProductItem[] = [
@@ -53,7 +52,6 @@ const TOP_PRODUCTS: TopProductItem[] = [
     created_at: '2026-06-15T12:00:00Z',
     accentColor: '#e08a3c',
     highlightTag: 'Top Seller #1',
-    rating: 4.9,
   },
   {
     id: 'd0000000-0000-0000-0000-000000000002',
@@ -77,7 +75,6 @@ const TOP_PRODUCTS: TopProductItem[] = [
     created_at: '2026-06-15T12:00:00Z',
     accentColor: '#48a9a6',
     highlightTag: 'Customer Favorite',
-    rating: 4.8,
   },
   {
     id: 'd0000000-0000-0000-0000-000000000033',
@@ -101,7 +98,6 @@ const TOP_PRODUCTS: TopProductItem[] = [
     created_at: '2026-06-15T12:00:00Z',
     accentColor: '#d69e2e',
     highlightTag: 'Rare Harvest',
-    rating: 5.0,
   },
   {
     id: 'd0000000-0000-0000-0000-000000000012',
@@ -125,7 +121,6 @@ const TOP_PRODUCTS: TopProductItem[] = [
     created_at: '2026-06-15T12:00:00Z',
     accentColor: '#c05621',
     highlightTag: 'Daily Staple',
-    rating: 4.9,
   },
   {
     id: 'd0000000-0000-0000-0000-000000000015',
@@ -149,11 +144,10 @@ const TOP_PRODUCTS: TopProductItem[] = [
     created_at: '2026-06-15T12:00:00Z',
     accentColor: '#b7791f',
     highlightTag: 'Heritage Choice',
-    rating: 4.9,
   },
 ];
 
-export function EditorialHero() {
+export function EditorialHero({ totalProductsCount }: { totalProductsCount?: number | null }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [addedAnimation, setAddedAnimation] = useState(false);
@@ -171,7 +165,7 @@ export function EditorialHero() {
     return () => clearInterval(timer);
   }, [isPaused]);
 
-  const handleQuickAdd = (e: React.MouseEvent) => {
+  const handleQuickAdd = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const productPayload: Product = {
@@ -189,7 +183,16 @@ export function EditorialHero() {
       images: current.images,
       created_at: current.created_at,
     };
-    addItem(productPayload, 1);
+    const added = addItem(productPayload, 1);
+    if (!added) {
+      const rejection = getCartRejectionMessage(productPayload);
+      toast({
+        variant: 'destructive',
+        title: rejection.title,
+        description: rejection.description,
+      });
+      return;
+    }
     setAddedAnimation(true);
     setTimeout(() => setAddedAnimation(false), 1800);
     toast({
@@ -273,16 +276,10 @@ export function EditorialHero() {
             </div>
 
             {/* Mini active product benefit badges */}
-            <div className="pt-1 flex items-center gap-3 text-xs text-white/60">
-              <div className="flex items-center gap-1.5 text-amber-300">
-                <Star className="w-3.5 h-3.5 fill-current" />
-                <span className="font-bold text-white text-xs">{current.rating}</span>
-                <span className="text-white/40">/5 Rating</span>
-              </div>
-              <span className="w-1 h-1 rounded-full bg-white/20" />
+            <div className="pt-1 flex items-center gap-3 text-xs text-white/75">
               <div className="flex items-center gap-1 text-emerald-300 font-bold">
                 <Truck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>FREE Pan-India Express Delivery</span>
+                <span>FREE Pan-India Delivery on Orders ₹500+</span>
               </div>
             </div>
           </div>
@@ -348,9 +345,11 @@ export function EditorialHero() {
 
               {/* The Circular Stamp Badge */}
               <div className="relative group/badge">
-                <div
+                <button
+                  type="button"
                   onClick={handleQuickAdd}
-                  className="cursor-pointer relative w-[115px] h-[115px] sm:w-[130px] sm:h-[130px] rounded-full p-2 flex items-center justify-center transition-transform duration-300 hover:scale-105 active:scale-95"
+                  aria-label={`Quick add ${current.name} (${current.weight}) to cart`}
+                  className="cursor-pointer relative w-[115px] h-[115px] sm:w-[130px] sm:h-[130px] rounded-full p-2 flex items-center justify-center transition-transform duration-300 hover:scale-105 active:scale-95 border-0"
                   style={{
                     background: 'radial-gradient(circle, rgba(203,81,39,0.92) 0%, rgba(158,54,18,0.98) 100%)',
                     boxShadow: '0 10px 30px rgba(203,81,39,0.4), 0 0 0 2px rgba(255,255,255,0.2)',
@@ -398,7 +397,7 @@ export function EditorialHero() {
                       )}
                     </div>
                   </div>
-                </div>
+                </button>
 
                 {/* Floating Price Pill underneath badge */}
                 <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-black/85 backdrop-blur-md border border-white/20 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest text-[#fbf5ee] whitespace-nowrap shadow-md flex items-center gap-1">
@@ -459,7 +458,11 @@ export function EditorialHero() {
             href="/shop"
             className="text-[11px] font-bold text-[#f6d7b0] hover:text-white transition-colors flex items-center gap-1 group whitespace-nowrap"
           >
-            <span>All 50+ Products</span>
+            <span>
+              {typeof totalProductsCount === 'number' && totalProductsCount > 0
+                ? `All ${totalProductsCount} Products`
+                : 'Browse All Products'}
+            </span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
           </Link>
         </div>

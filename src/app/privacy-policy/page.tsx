@@ -1,11 +1,13 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { Lock, Shield, Eye, Database, FileText } from 'lucide-react';
+import { Lock, Shield, Eye } from 'lucide-react';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Privacy Policy | Rainbow Enterprises',
   description: 'Understand how Rainbow Enterprises collects, protects, and handles your personal information, contact details, and transactions.',
-};
+  pathname: '/privacy-policy',
+});
 
 export default function PrivacyPolicyPage() {
   return (
@@ -62,7 +64,7 @@ export default function PrivacyPolicyPage() {
           <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
             <li><strong className="text-foreground">Contact & Identity:</strong> Name, phone number, email address, billing address, and shipping address.</li>
             <li><strong className="text-foreground">Order & Transaction Details:</strong> Products purchased, quantities, pricing, order timestamps, and delivery progress.</li>
-            <li><strong className="text-foreground">Payment Records:</strong> We store payment method references (e.g. COD or payment transaction ID). <span className="font-semibold text-foreground">We do NOT store credit/debit card numbers, CVVs, or online banking passwords.</span> All payment handling is conducted by certified PCI-DSS compliant payment gateways.</li>
+            <li><strong className="text-foreground">Payment Records:</strong> We store payment method references (e.g. online payment transaction IDs). <span className="font-semibold text-foreground">We do NOT store credit/debit card numbers, CVVs, or online banking passwords.</span> All online payment handling is conducted through authorized payment gateways.</li>
             <li><strong className="text-foreground">Technical Data:</strong> Browser type, IP address, and cookie preferences used solely for essential session preservation and shopping cart persistence.</li>
           </ul>
         </section>
@@ -97,7 +99,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-foreground">5. Data Retention & Your Rights</h2>
           <p className="text-muted-foreground">
-            You have the right to inspect, update, or request the deletion of your account records. To exercise these rights or question our data practices, reach our Privacy Officer at <strong className="text-foreground">raiinbow27@gmail.com</strong> or write to Rainbow Enterprises, S2, Second Floor, Vandikaran Street, West Mambalam, Chennai – 600033.
+            You have the right to inspect, update, or request the deletion of your account records. To exercise these rights or question our data practices, reach our Privacy Officer at <strong className="text-foreground">raiinbow27@gmail.com</strong> or write to Rainbow Enterprises, No:1, Vandikaran St, opp. Srinivasa Theatre, Panneerselvam Nagar, West Mambalam, Chennai, Tamil Nadu 600033.
           </p>
         </section>
       </div>

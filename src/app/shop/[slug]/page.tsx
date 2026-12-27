@@ -1,9 +1,12 @@
 import React from 'react';
-import Image from 'next/image';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Star, ShieldCheck, Heart, ArrowLeft, RefreshCw, Truck, Leaf } from 'lucide-react';
-import { getProductBySlug, getProducts } from '@/lib/mockData';
+import { ShieldCheck, Heart, ArrowLeft, RefreshCw, Truck, Leaf } from 'lucide-react';
+import { getProductBySlug, getProductVariants, getRelatedProducts } from '@/lib/products';
+import { buildProductJsonLd, serializeJsonLd } from '@/lib/seo/product-schema';
+import { buildPublicPageMetadata, getConfirmedProductionSiteUrl, NOINDEX_ROBOTS } from '@/lib/seo/site';
+import { Product } from '@/lib/supabase';
 import { PurchaseControls } from '@/components/shop/PurchaseControls';
 import { ProductCard } from '@/components/shop/ProductCard';
 import { ProductImageGallery } from '@/components/shop/ProductImageGallery';
@@ -12,25 +15,77 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  try {
+    const product = await getProductBySlug(slug);
+    if (!product || !product.is_active) {
+      return {
+        title: 'Product Not Found | Rainbow Enterprises',
+        robots: NOINDEX_ROBOTS,
+      };
+    }
+    const imageUrl =
+      Array.isArray(product.images) && product.images.length > 0
+        ? product.images[0]
+        : product.image_url;
+    return buildPublicPageMetadata({
+      title: `${product.name} (${product.weight}) | Rainbow Enterprises`,
+      description: product.description || `Pure and authentic ${product.name} from Rainbow Enterprises.`,
+      pathname: `/shop/${product.slug}`,
+      imageUrl,
+    });
+  } catch {
+    return { title: 'Rainbow Enterprises Store' };
+  }
+}
+
 export default async function ProductDetailPage({ params }: PageProps) {
   const { slug } = await params;
-  const product = await getProductBySlug(slug);
+  let product: Product | null = null;
+  try {
+    product = await getProductBySlug(slug);
+  } catch (error) {
+    console.error(`Error loading product with slug "${slug}":`, error);
+  }
 
-  if (!product) {
+  if (!product || !product.is_active) {
     notFound();
   }
 
-  // Find variants with the same name and other related products
-  const allCategoryProducts = await getProducts(product.category_id);
-  const variants = allCategoryProducts.filter((p) => p.name === product.name).sort((a, b) => a.price - b.price);
-  const relatedProducts = allCategoryProducts.filter((p) => p.name !== product.name).slice(0, 4);
+  // Find active variants with the same name and other related products in the category
+  let variants: Product[] = [product];
+  const relatedProducts: Product[] = [];
+  try {
+    const [fetchedVariants, rawRelated] = await Promise.all([
+      getProductVariants(product.name),
+      getRelatedProducts(product.category_id, product.id, 8),
+    ]);
+    variants = fetchedVariants.length > 0 ? fetchedVariants : [product];
+
+    const seenNames = new Set<string>();
+    for (const item of rawRelated) {
+      if (item.name !== product.name && !seenNames.has(item.name)) {
+        seenNames.add(item.name);
+        relatedProducts.push(item);
+        if (relatedProducts.length >= 4) break;
+      }
+    }
+  } catch (error) {
+    console.error('Error fetching variants or related products:', error);
+  }
 
   const discount = product.original_price
     ? Math.round(((product.original_price - product.price) / product.original_price) * 100)
     : 0;
+  const productJsonLd = buildProductJsonLd(product, getConfirmedProductionSiteUrl());
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(productJsonLd) }}
+      />
       {/* Breadcrumb / Back button */}
       <div className="flex items-center gap-2">
         <Link href="/shop" className="inline-flex items-center gap-1 text-sm font-bold text-muted-foreground hover:text-primary transition-colors">
@@ -87,19 +142,6 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 </div>
               </div>
             )}
-            {/* Reviews / Stars */}
-            <div className="flex items-center gap-2">
-              <div className="flex text-amber-400">
-                <Star className="h-4.5 w-4.5 fill-current" />
-                <Star className="h-4.5 w-4.5 fill-current" />
-                <Star className="h-4.5 w-4.5 fill-current" />
-                <Star className="h-4.5 w-4.5 fill-current" />
-                <Star className="h-4.5 w-4.5 fill-current text-muted" />
-              </div>
-              <span className="text-sm font-bold text-muted-foreground">
-                4.8 (12 Customer Reviews)
-              </span>
-            </div>
           </div>
 
           {/* Price */}
@@ -126,7 +168,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
               <Truck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
               <div>
                 <span className="block font-black">FREE Delivery Across India</span>
-                <span className="text-[10px] font-medium normal-case text-emerald-700 dark:text-emerald-400">On all orders above ₹499</span>
+                <span className="text-[10px] font-medium normal-case text-emerald-700 dark:text-emerald-400">On all orders of ₹500 and above</span>
               </div>
             </div>
             <div className="flex items-center gap-2.5 bg-muted/20 border border-border p-3 rounded-xl">

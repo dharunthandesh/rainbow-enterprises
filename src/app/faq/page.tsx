@@ -1,12 +1,14 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { HelpCircle, ChevronRight, ShieldCheck, Truck, RefreshCw, Sparkles, PhoneCall } from 'lucide-react';
+import { HelpCircle, ShieldCheck, Truck, RefreshCw, Sparkles } from 'lucide-react';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Frequently Asked Questions (FAQ) | Rainbow Enterprises',
   description: 'Find answers about our organic products, cold-pressed extraction methods, shipping times, delivery charges, and refund policies.',
-};
+  pathname: '/faq',
+});
 
 const faqs = [
   {
@@ -51,7 +53,7 @@ const faqs = [
     items: [
       {
         q: 'What payment methods do you accept?',
-        a: 'We accept all major payment methods including UPI (Google Pay, PhonePe, Paytm), Credit & Debit cards (Visa, MasterCard, RuPay), Net Banking across 50+ banks, and Cash on Delivery (COD) for eligible pin codes.'
+        a: 'Rainbow Enterprises is an online-payment-only store supporting UPI, Credit & Debit cards, and Net Banking via Razorpay (online payment checkout is currently being finalized; Cash on Delivery is not available).'
       },
       {
         q: 'Is online payment secure on Rainbow Enterprises?',

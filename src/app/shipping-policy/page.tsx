@@ -1,11 +1,13 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { Truck, Clock, ShieldCheck, MapPin, IndianRupee } from 'lucide-react';
+import { Truck, Clock, ShieldCheck, IndianRupee } from 'lucide-react';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Shipping & Delivery Policy | Rainbow Enterprises',
   description: 'Learn about our shipping rates, delivery zones, order fulfillment process, and tracking procedures across India.',
-};
+  pathname: '/shipping-policy',
+});
 
 export default function ShippingPolicyPage() {
   return (

@@ -1,12 +1,13 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { RefreshCw, ShieldAlert, CheckCircle2, IndianRupee, HelpCircle } from 'lucide-react';
-import Link from 'next/link';
+import { RefreshCw, ShieldAlert, CheckCircle2, IndianRupee } from 'lucide-react';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Returns & Refund Policy | Rainbow Enterprises',
   description: 'Understand Rainbow Enterprises cancellation, replacement, return eligibility, and refund timelines for organic products.',
-};
+  pathname: '/returns-policy',
+});
 
 export default function ReturnsPolicyPage() {
   return (
@@ -91,8 +92,7 @@ export default function ReturnsPolicyPage() {
             Once your return request is approved:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
-            <li><strong className="text-foreground">Prepaid Orders (UPI / Card / Netbanking):</strong> The refund amount will be credited back to your original payment method within 3 to 5 business days, depending on your bank's settlement cycle.</li>
-            <li><strong className="text-foreground">Cash on Delivery (COD) Orders:</strong> Our customer support will contact you to transfer the refund safely via UPI ID or direct NEFT bank transfer within 2 business days.</li>
+            <li><strong className="text-foreground">Online Prepaid Orders (UPI / Card / Netbanking):</strong> Approved refunds are credited back to your original payment method within 3 to 5 business days, depending on your bank&apos;s settlement cycle.</li>
           </ul>
         </section>
 

@@ -1,11 +1,13 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { FileText, CheckCircle2, Shield, AlertTriangle } from 'lucide-react';
+import { FileText } from 'lucide-react';
+import { buildPublicPageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPublicPageMetadata({
   title: 'Terms & Conditions | Rainbow Enterprises',
   description: 'Review the terms of service, acceptable use, product pricing, and purchase conditions for Rainbow Enterprises.',
-};
+  pathname: '/terms',
+});
 
 export default function TermsPage() {
   return (
@@ -71,7 +73,7 @@ export default function TermsPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-foreground">7. Contact Information</h2>
           <p className="text-muted-foreground">
-            Questions regarding the Terms & Conditions should be addressed to our legal desk at <strong className="text-foreground">raiinbow27@gmail.com</strong> or mailed to: Rainbow Enterprises, S2, Second Floor, Vandikaran Street, West Mambalam, Chennai – 600033.
+            Questions regarding the Terms & Conditions should be addressed to our legal desk at <strong className="text-foreground">raiinbow27@gmail.com</strong> or mailed to: Rainbow Enterprises, No:1, Vandikaran St, opp. Srinivasa Theatre, Panneerselvam Nagar, West Mambalam, Chennai, Tamil Nadu 600033.
           </p>
         </section>
       </div>

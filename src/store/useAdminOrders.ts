@@ -24,6 +24,7 @@ export interface Order {
   shipping_state: string;
   shipping_zip_code: string;
   payment_method: string;
+  payment_status?: 'pending' | 'paid' | 'failed' | 'refunded';
   status: 'New' | 'Accepted' | 'Packed' | 'Shipped' | 'Delivered' | 'Cancelled';
   subtotal: number;
   shipping_cost: number;
@@ -142,7 +143,7 @@ export const useAdminOrders = create<AdminOrdersState>((set, get) => ({
     if (isSupabaseConfigured) {
       const channel = supabase
         .channel('admin-orders-realtime')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, async (payload) => {
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, async (payload: any) => {
           const newOrder = payload.new as Order;
           const { data: items } = await supabase.from('order_items').select('*').eq('order_id', newOrder.id);
           const completeOrder: Order = { ...newOrder, order_items: items || [] };
@@ -186,11 +187,17 @@ export const useAdminOrders = create<AdminOrdersState>((set, get) => ({
 
   getMetrics: () => {
     const { orders } = get();
-    const activeOrders = orders.filter(o => o.status !== 'Cancelled');
-    const revenue = activeOrders.reduce((sum, o) => sum + Number(o.total_amount), 0);
+    const revenueOrders = orders.filter(
+      (o) =>
+        o.status !== 'Cancelled' &&
+        o.payment_status !== 'failed' &&
+        o.payment_status !== 'refunded' &&
+        (o.payment_status === 'paid' || o.status === 'Delivered')
+    );
+    const revenue = revenueOrders.reduce((sum, o) => sum + Number(o.total_amount), 0);
     const today = new Date().toDateString();
-    const todayOrders = orders.filter(o => new Date(o.created_at).toDateString() === today).length;
-    const uniqueEmails = new Set(orders.map(o => o.customer_email.toLowerCase()));
-    return { todayOrders, revenue, customersCount: uniqueEmails.size, activeProductsCount: 40 };
+    const todayOrders = orders.filter((o) => new Date(o.created_at).toDateString() === today).length;
+    const uniqueEmails = new Set(orders.map((o) => o.customer_email.toLowerCase()));
+    return { todayOrders, revenue, customersCount: uniqueEmails.size, activeProductsCount: 0 };
   },
 }));
