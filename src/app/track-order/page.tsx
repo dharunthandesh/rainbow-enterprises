@@ -467,10 +467,11 @@ function TrackOrderContent() {
                 >
                   Sign In to Track Orders
                 </Button>
-                <Link href="/contact">
-                  <Button type="button" variant="outline" className="rounded-xl font-bold text-xs px-5">
-                    Contact Support
-                  </Button>
+                <Link
+                  href="/contact"
+                  className="inline-flex items-center justify-center rounded-xl border border-border bg-background hover:bg-muted font-bold text-xs px-5 py-2.5 transition-colors"
+                >
+                  Contact Support
                 </Link>
               </div>
             </>

@@ -1,4 +1,7 @@
-import { resolveAuthCallbackRedirect } from '@/lib/auth/redirect';
+import {
+  AUTH_NOTICE_EMAIL_CONFIRMED,
+  resolveAuthCallbackRedirect,
+} from '@/lib/auth/redirect';
 import {
   createSignedRecoveryCookieValue,
   extractSessionIdFromJwt,
@@ -15,6 +18,7 @@ export interface AuthCallbackExchangeResult {
 
 export interface AuthCallbackDeps {
   exchangeCode: (code: string) => Promise<AuthCallbackExchangeResult>;
+  verifyOtp?: (params: { tokenHash: string; type: string }) => Promise<AuthCallbackExchangeResult>;
   getRecoverySecret?: () => string;
   isProduction?: boolean;
 }
@@ -26,6 +30,14 @@ export async function handleAuthCallbackGet(
   redirectUrl: string;
   setRecoveryCookieValue?: string;
   recoveryCookieOptions?: ReturnType<typeof getRecoveryCookieOptions>;
+  setAuthNoticeCookieValue?: string;
+  authNoticeCookieOptions?: {
+    path: string;
+    maxAge: number;
+    sameSite: 'lax';
+    secure: boolean;
+    httpOnly: boolean;
+  };
 }> {
   const authType = requestUrl.searchParams.get('type');
   const rawNext = requestUrl.searchParams.get('next');
@@ -34,23 +46,35 @@ export async function handleAuthCallbackGet(
   let recoveryUserId: string | null = null;
   let recoveryAccessToken: string | null = null;
   let recoveryExchangeSucceeded = false;
+  let confirmationExchangeSucceeded = false;
   let rejectedTamperedRecovery = false;
 
-  const destination = await resolveAuthCallbackRedirect(requestUrl, async (code) => {
-    const exchanged = await deps.exchangeCode(code);
-    if (!exchanged.error && isRecoveryFlow) {
-      recoveryUserId = exchanged.userId ?? null;
-      recoveryAccessToken = exchanged.accessToken ?? null;
+  const processExchangeResult = (exchanged: AuthCallbackExchangeResult) => {
+    if (!exchanged.error) {
+      if (isRecoveryFlow) {
+        recoveryUserId = exchanged.userId ?? null;
+        recoveryAccessToken = exchanged.accessToken ?? null;
 
-      // Reject ordinary authentication codes tampered with ?type=recovery or ?next=/reset-password
-      if (!recoveryUserId || !sessionHasRecoveryAmr(recoveryAccessToken)) {
-        rejectedTamperedRecovery = true;
+        // Reject ordinary authentication codes tampered with ?type=recovery or ?next=/reset-password
+        if (!recoveryUserId || !sessionHasRecoveryAmr(recoveryAccessToken)) {
+          rejectedTamperedRecovery = true;
+        } else {
+          recoveryExchangeSucceeded = true;
+        }
       } else {
-        recoveryExchangeSucceeded = true;
+        confirmationExchangeSucceeded = true;
       }
     }
     return { error: exchanged.error };
-  });
+  };
+
+  const destination = await resolveAuthCallbackRedirect(
+    requestUrl,
+    async (code) => processExchangeResult(await deps.exchangeCode(code)),
+    deps.verifyOtp
+      ? async (params) => processExchangeResult(await deps.verifyOtp!(params))
+      : undefined
+  );
 
   if (rejectedTamperedRecovery) {
     return {
@@ -69,6 +93,20 @@ export async function handleAuthCallbackGet(
       redirectUrl: destination,
       setRecoveryCookieValue: cookieVal,
       recoveryCookieOptions: getRecoveryCookieOptions(deps.isProduction),
+    };
+  }
+
+  if (confirmationExchangeSucceeded) {
+    return {
+      redirectUrl: destination,
+      setAuthNoticeCookieValue: AUTH_NOTICE_EMAIL_CONFIRMED,
+      authNoticeCookieOptions: {
+        path: '/',
+        maxAge: 60,
+        sameSite: 'lax',
+        secure: deps.isProduction ?? process.env.NODE_ENV === 'production',
+        httpOnly: false,
+      },
     };
   }
 

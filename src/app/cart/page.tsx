@@ -1,6 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
@@ -26,10 +33,22 @@ import {
   formatCartSyncNotice,
 } from '@/store/useCart';
 import {
-  FREE_DELIVERY_THRESHOLD,
-  STANDARD_SHIPPING_FEE,
+  type CheckoutLineInput,
   type CheckoutValidationResult,
 } from '@/lib/checkout/pricing';
+import {
+  CHECKOUT_VALIDATE_DEBOUNCE_MS,
+  buildValidationSnapshotKey,
+  canProceedWithValidatedCart,
+  createInitialValidationSnapshotState,
+  getRateLimitRemainingSeconds,
+  getVerifiedResultForSnapshot,
+  normalizeValidationCouponCode,
+  parseRetryAfterSeconds,
+  resolvePricingSummary,
+  shouldAcceptValidationResponse,
+  type ServerValidationSnapshotState,
+} from '@/lib/checkout/validation-state';
 import { encodePublicAssetPath } from '@/lib/products';
 import { Button } from '@/components/ui/button';
 
@@ -54,56 +73,199 @@ export default function CartPage() {
   const [promoCode, setPromoCode] = useState('');
   const [promoMessage, setPromoMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [serverValidation, setServerValidation] = useState<CheckoutValidationResult | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [validationState, setValidationState] = useState<
+    ServerValidationSnapshotState<CheckoutValidationResult>
+  >(() => createInitialValidationSnapshotState());
   const [isValidating, setIsValidating] = useState(false);
+  const [cooldownNowMs, setCooldownNowMs] = useState(() => Date.now());
 
-  const itemsPayloadKey = JSON.stringify(
-    items.map((item) => ({ productId: item.product.id, quantity: item.quantity }))
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+  const hasValidatedOnceRef = useRef(false);
+  const skipNextEffectKeyRef = useRef<string | null>(null);
+
+  const lineItemsPayload = useMemo<CheckoutLineInput[]>(
+    () =>
+      items.map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      })),
+    [items]
   );
 
+  const currentItemsKey = useMemo(
+    () => buildValidationSnapshotKey(lineItemsPayload, null),
+    [lineItemsPayload]
+  );
+  const currentSnapshotKey = useMemo(
+    () => buildValidationSnapshotKey(lineItemsPayload, appliedCouponCode),
+    [lineItemsPayload, appliedCouponCode]
+  );
+
+  const currentItemsKeyRef = useRef(currentItemsKey);
+  const currentSnapshotKeyRef = useRef(currentSnapshotKey);
+  const latestLineItemsRef = useRef(lineItemsPayload);
+  useEffect(() => {
+    currentItemsKeyRef.current = currentItemsKey;
+    currentSnapshotKeyRef.current = currentSnapshotKey;
+    latestLineItemsRef.current = lineItemsPayload;
+  }, [currentItemsKey, currentSnapshotKey, lineItemsPayload]);
+
+  const clearPendingTimersAndRequests = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  }, []);
+
   const runServerValidation = useCallback(
-    async (couponToValidate: string | null) => {
-      if (items.length === 0) {
-        setServerValidation(null);
-        setValidationError(null);
+    async (
+      couponToValidate: string | null,
+      options?: {
+        explicitPromoAttempt?: boolean;
+        overrideItems?: CheckoutLineInput[];
+      }
+    ): Promise<CheckoutValidationResult | null> => {
+      const targetItems = options?.overrideItems ?? latestLineItemsRef.current;
+      if (targetItems.length === 0) {
+        clearPendingTimersAndRequests();
+        setValidationState(createInitialValidationSnapshotState());
+        setIsValidating(false);
         return null;
       }
 
+      clearPendingTimersAndRequests();
+      const requestSeq = ++requestSeqRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const reqItemsKey = buildValidationSnapshotKey(targetItems, null);
+      const reqSnapshotKey = buildValidationSnapshotKey(targetItems, couponToValidate);
+
       setIsValidating(true);
-      setValidationError(null);
+      setValidationState((prev) => ({
+        status: 'recalculating',
+        snapshotKey: reqSnapshotKey,
+        result: null,
+        errorMessage: null,
+        retryAfterSeconds: prev.retryAfterSeconds,
+        retryAvailableAtMs: prev.retryAvailableAtMs,
+      }));
+
       try {
         const response = await fetch('/api/checkout/validate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
-            items: items.map((item) => ({
-              productId: item.product.id,
-              quantity: item.quantity,
-            })),
+            items: targetItems,
             couponCode: couponToValidate,
           }),
         });
         const body = (await response.json().catch(() => null)) as
-          | (CheckoutValidationResult & { error?: string })
+          | (CheckoutValidationResult & { error?: string; code?: string })
           | null;
+
+        const itemsStillMatch = reqItemsKey === currentItemsKeyRef.current;
+        const accepted = options?.explicitPromoAttempt
+          ? !controller.signal.aborted &&
+            requestSeq === requestSeqRef.current &&
+            itemsStillMatch
+          : shouldAcceptValidationResponse({
+              requestSeq,
+              activeRequestSeq: requestSeqRef.current,
+              requestSnapshotKey: reqSnapshotKey,
+              currentSnapshotKey: currentSnapshotKeyRef.current,
+              signalAborted: controller.signal.aborted,
+            });
+
+        if (!accepted) {
+          return null;
+        }
+
+        if (response.status === 429) {
+          const retryAfterSeconds = parseRetryAfterSeconds(
+            response.headers.get('Retry-After')
+          );
+          const nowMs = Date.now();
+          setCooldownNowMs(nowMs);
+          setValidationState({
+            status: 'rate_limited',
+            snapshotKey: reqSnapshotKey,
+            result: null,
+            errorMessage:
+              body?.error ||
+              `Too many pricing validation requests. Please wait ${retryAfterSeconds}s and retry.`,
+            retryAfterSeconds,
+            retryAvailableAtMs: nowMs + retryAfterSeconds * 1000,
+          });
+          return null;
+        }
 
         if (!response.ok || !body) {
           throw new Error(body?.error || 'Unable to verify server pricing right now.');
         }
 
-        setServerValidation(body);
+        const resolvedSnapshotKey = buildValidationSnapshotKey(
+          targetItems,
+          body.appliedCouponCode
+        );
+
+        if (options?.explicitPromoAttempt) {
+          const nextApplied = body.appliedCouponCode || null;
+          if (
+            nextApplied !== (appliedCouponCode ? normalizeValidationCouponCode(appliedCouponCode) : null)
+          ) {
+            skipNextEffectKeyRef.current = resolvedSnapshotKey;
+          }
+        }
+
+        setValidationState({
+          status: 'verified',
+          snapshotKey: options?.explicitPromoAttempt ? resolvedSnapshotKey : reqSnapshotKey,
+          result: body,
+          errorMessage: null,
+          retryAfterSeconds: null,
+          retryAvailableAtMs: null,
+        });
+
+        if (!options?.explicitPromoAttempt && couponToValidate && body.couponError) {
+          skipNextEffectKeyRef.current = buildValidationSnapshotKey(targetItems, null);
+          setAppliedCouponCode(null);
+          setPromoMessage({ text: body.couponError, isError: true });
+        }
+
         return body;
       } catch (err) {
+        if (controller.signal.aborted || requestSeq !== requestSeqRef.current) {
+          return null;
+        }
         const message =
           err instanceof Error ? err.message : 'Unable to verify server pricing right now.';
-        setValidationError(message);
+        setValidationState({
+          status: 'error',
+          snapshotKey: reqSnapshotKey,
+          result: null,
+          errorMessage: message,
+          retryAfterSeconds: null,
+          retryAvailableAtMs: null,
+        });
         return null;
       } finally {
-        setIsValidating(false);
+        if (requestSeq === requestSeqRef.current) {
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+          setIsValidating(false);
+        }
       }
     },
-    [items]
+    [appliedCouponCode, clearPendingTimersAndRequests, setAppliedCouponCode]
   );
 
   useEffect(() => {
@@ -131,61 +293,83 @@ export default function CartPage() {
     };
   }, [syncWithSupabase]);
 
-  // Revalidate authoritative server pricing & coupon whenever cart items or applied coupon change
+  // Debounced server validation whenever cart items or coupon change
   useEffect(() => {
     if (!isClient) return;
-    const parsedItems = JSON.parse(itemsPayloadKey) as Array<{ productId: string; quantity: number }>;
-    if (parsedItems.length === 0) return;
+    if (lineItemsPayload.length === 0) {
+      clearPendingTimersAndRequests();
+      hasValidatedOnceRef.current = false;
+      return;
+    }
 
-    let active = true;
-    fetch('/api/checkout/validate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: parsedItems,
-        couponCode: appliedCouponCode,
-      }),
-    })
-      .then(async (response) => {
-        const body = (await response.json().catch(() => null)) as
-          | (CheckoutValidationResult & { error?: string })
-          | null;
-        if (!active) return;
-        if (!response.ok || !body) {
-          throw new Error(body?.error || 'Unable to verify server pricing right now.');
-        }
-        setServerValidation(body);
-        setValidationError(null);
-        if (appliedCouponCode && body.couponError) {
-          setAppliedCouponCode(null);
-          setPromoMessage({ text: body.couponError, isError: true });
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        const message =
-          err instanceof Error ? err.message : 'Unable to verify server pricing right now.';
-        setValidationError(message);
-      });
+    if (skipNextEffectKeyRef.current === currentSnapshotKey) {
+      skipNextEffectKeyRef.current = null;
+      hasValidatedOnceRef.current = true;
+      return;
+    }
+
+    const delayMs = hasValidatedOnceRef.current ? CHECKOUT_VALIDATE_DEBOUNCE_MS : 0;
+    hasValidatedOnceRef.current = true;
+
+    clearPendingTimersAndRequests();
+    if (delayMs === 0) {
+      void runServerValidation(appliedCouponCode);
+    } else {
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        void runServerValidation(appliedCouponCode);
+      }, delayMs);
+    }
 
     return () => {
-      active = false;
+      clearPendingTimersAndRequests();
     };
-  }, [isClient, itemsPayloadKey, appliedCouponCode, setAppliedCouponCode]);
+  }, [
+    isClient,
+    currentSnapshotKey,
+    lineItemsPayload.length,
+    appliedCouponCode,
+    clearPendingTimersAndRequests,
+    runServerValidation,
+  ]);
+
+  // Cooldown countdown ticker while HTTP 429 Retry-After window is active
+  useEffect(() => {
+    if (
+      validationState.status !== 'rate_limited' ||
+      !validationState.retryAvailableAtMs
+    ) {
+      return;
+    }
+    const targetMs = validationState.retryAvailableAtMs;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setCooldownNowMs(now);
+      if (now >= targetMs) {
+        window.clearInterval(timer);
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [validationState.status, validationState.retryAvailableAtMs]);
 
   const resetPromoIfCartEmpty = (nextItemCount: number) => {
     if (nextItemCount <= 0) {
+      clearPendingTimersAndRequests();
+      hasValidatedOnceRef.current = false;
+      skipNextEffectKeyRef.current = null;
       setAppliedCouponCode(null);
       setPromoMessage(null);
-      setServerValidation(null);
+      setValidationState(createInitialValidationSnapshotState());
     }
   };
 
   const handleClearCart = () => {
+    clearPendingTimersAndRequests();
+    hasValidatedOnceRef.current = false;
+    skipNextEffectKeyRef.current = null;
     clearCart();
     setPromoMessage(null);
-    setServerValidation(null);
-    setValidationError(null);
+    setValidationState(createInitialValidationSnapshotState());
   };
 
   const handleRemoveItem = (productId: string) => {
@@ -199,6 +383,7 @@ export default function CartPage() {
       handleRemoveItem(productId);
       return;
     }
+    setPromoMessage(null);
     updateQuantity(productId, nextQuantity);
   };
 
@@ -206,39 +391,75 @@ export default function CartPage() {
   const cartCount = isClient ? getCartCount() : 0;
 
   const fallbackSubtotal = isClient ? getCartSubtotal() : 0;
-  const subtotal = serverValidation ? serverValidation.subtotal : fallbackSubtotal;
-  const promoDiscount =
-    subtotal <= 0 ? 0 : serverValidation ? serverValidation.couponDiscount : 0;
-  const freeShippingThreshold = serverValidation
-    ? serverValidation.freeDeliveryThreshold
-    : FREE_DELIVERY_THRESHOLD;
-  const amountNeededForFreeShipping = serverValidation
-    ? serverValidation.amountForFreeDelivery
-    : Math.max(0, freeShippingThreshold - subtotal);
-  const shippingFee = serverValidation
-    ? serverValidation.shippingCost
-    : subtotal >= freeShippingThreshold || subtotal === 0
-      ? 0
-      : STANDARD_SHIPPING_FEE;
-  const total = serverValidation
-    ? serverValidation.total
-    : Math.max(0, subtotal + shippingFee - promoDiscount);
-  const activeCoupon = serverValidation?.appliedCouponCode || appliedCouponCode;
-  const hasServerItemErrors = Boolean(serverValidation && serverValidation.itemErrors.length > 0);
+  const verifiedValidation = useMemo(
+    () =>
+      isClient ? getVerifiedResultForSnapshot(validationState, currentSnapshotKey) : null,
+    [isClient, validationState, currentSnapshotKey]
+  );
+
+  const isRateLimited =
+    validationState.status === 'rate_limited' &&
+    validationState.snapshotKey === currentSnapshotKey;
+  const isValidationErrored =
+    validationState.status === 'error' &&
+    validationState.snapshotKey === currentSnapshotKey;
+  const validationError = isRateLimited || isValidationErrored ? validationState.errorMessage : null;
+  const rateLimitRemainingSeconds = isRateLimited
+    ? getRateLimitRemainingSeconds(validationState.retryAvailableAtMs, cooldownNowMs)
+    : 0;
+  const isRecalculatingTotals =
+    isClient &&
+    items.length > 0 &&
+    !verifiedValidation &&
+    !isRateLimited &&
+    !isValidationErrored;
+
+  const pricingSummary = useMemo(
+    () =>
+      resolvePricingSummary({
+        itemsSubtotalEstimate: fallbackSubtotal,
+        activeCouponCode: verifiedValidation?.appliedCouponCode || appliedCouponCode,
+        verifiedResult: verifiedValidation,
+      }),
+    [fallbackSubtotal, verifiedValidation, appliedCouponCode]
+  );
+
+  const subtotal = pricingSummary.subtotal ?? pricingSummary.estimatedSubtotal;
+  const promoDiscount = pricingSummary.couponDiscount ?? 0;
+  const freeShippingThreshold = pricingSummary.freeDeliveryThreshold;
+  const amountNeededForFreeShipping = pricingSummary.amountForFreeDelivery;
+  const shippingFee = pricingSummary.shippingCost;
+  const total = pricingSummary.total;
+  const activeCoupon = verifiedValidation
+    ? verifiedValidation.appliedCouponCode
+    : appliedCouponCode;
+  const hasServerItemErrors = Boolean(
+    verifiedValidation && verifiedValidation.itemErrors.length > 0
+  );
   const hasUnavailableItems =
     items.some((item) => !isProductAvailable(item.product)) || hasServerItemErrors;
   const hasAvailableItems = items.some((item) => isProductAvailable(item.product));
+  const canProceedToCheckout =
+    isClient &&
+    canProceedWithValidatedCart({
+      hasAvailableItems,
+      hasUnavailableItems,
+      validationState,
+      currentSnapshotKey,
+    });
 
   const handleApplyPromo = async () => {
     setPromoMessage(null);
-    const normalized = promoCode.trim().toUpperCase();
+    const normalized = normalizeValidationCouponCode(promoCode);
     if (!normalized) {
+      skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
       setAppliedCouponCode(null);
       setPromoMessage({ text: 'Please enter a coupon code.', isError: true });
+      void runServerValidation(null, { explicitPromoAttempt: true });
       return;
     }
 
-    const result = await runServerValidation(normalized);
+    const result = await runServerValidation(normalized, { explicitPromoAttempt: true });
     if (!result) {
       setPromoMessage({
         text: 'Unable to validate coupon right now. Your cart has been preserved.',
@@ -248,6 +469,9 @@ export default function CartPage() {
     }
 
     if (result.couponError || !result.appliedCouponCode) {
+      if (appliedCouponCode) {
+        skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
+      }
       setAppliedCouponCode(null);
       setPromoMessage({
         text: result.couponError || 'Invalid coupon code.',
@@ -265,9 +489,10 @@ export default function CartPage() {
   };
 
   const handleRemovePromo = () => {
+    skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
     setAppliedCouponCode(null);
     setPromoMessage(null);
-    void runServerValidation(null);
+    void runServerValidation(null, { explicitPromoAttempt: true });
   };
 
   return (
@@ -355,19 +580,30 @@ export default function CartPage() {
             )}
 
             {validationError && !syncError && (
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-300">
-                <div className="flex items-center gap-2 font-medium">
+              <div
+                role="alert"
+                className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-300"
+              >
+                <div className="flex items-center gap-2 font-medium min-w-0">
                   <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                  <span>{validationError} Your cart items are preserved.</span>
+                  <span>
+                    {validationError}{' '}
+                    {isRateLimited && rateLimitRemainingSeconds > 0
+                      ? `Retry available in ${rateLimitRemainingSeconds}s. `
+                      : ''}
+                    Your cart items are preserved.
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => void runServerValidation(appliedCouponCode)}
-                  disabled={isValidating}
-                  className="inline-flex items-center gap-1 font-bold hover:underline flex-shrink-0 disabled:opacity-50"
+                  disabled={isValidating || rateLimitRemainingSeconds > 0}
+                  className="inline-flex items-center gap-1 font-bold hover:underline flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isValidating ? 'animate-spin' : ''}`} />
-                  Retry
+                  {rateLimitRemainingSeconds > 0
+                    ? `Retry in ${rateLimitRemainingSeconds}s`
+                    : 'Retry'}
                 </button>
               </div>
             )}
@@ -378,7 +614,7 @@ export default function CartPage() {
                   <AlertTriangle className="h-4 w-4 flex-shrink-0" />
                   <span>Some items in your cart are currently unavailable or exceed available stock. Please adjust or remove them to proceed to checkout.</span>
                 </div>
-                {serverValidation?.itemErrors.map((err) => (
+                {verifiedValidation?.itemErrors.map((err) => (
                   <p key={`${err.code}-${err.productId}`} className="pl-6 font-medium">
                     • {err.message}
                   </p>
@@ -545,7 +781,7 @@ export default function CartPage() {
                   />
                   <Button
                     type="button"
-                    disabled={isValidating}
+                    disabled={isValidating || rateLimitRemainingSeconds > 0}
                     onClick={() => void handleApplyPromo()}
                     className="bg-secondary text-secondary-foreground text-xs font-bold px-4 rounded-xl"
                   >
@@ -555,7 +791,11 @@ export default function CartPage() {
 
                 {activeCoupon && (
                   <div className="flex items-center justify-between text-[11px] bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5 text-emerald-700 dark:text-emerald-300">
-                    <span className="font-mono font-bold">Applied: {activeCoupon}</span>
+                    <span className="font-mono font-bold">
+                      {pricingSummary.isVerified
+                        ? `Applied: ${activeCoupon}`
+                        : `Coupon: ${activeCoupon} (${isRecalculatingTotals ? 'verifying...' : 'pending verification'})`}
+                    </span>
                     <button
                       type="button"
                       onClick={handleRemovePromo}
@@ -573,21 +813,39 @@ export default function CartPage() {
                 )}
               </div>
 
+              {isRecalculatingTotals && (
+                <div
+                  role="status"
+                  className="bg-muted/40 border border-border rounded-xl px-3 py-2 text-[11px] font-semibold text-muted-foreground flex items-center gap-2"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary flex-shrink-0" />
+                  <span>Recalculating authoritative server totals...</span>
+                </div>
+              )}
+
               {/* Price Calculations */}
               <div className="space-y-3 text-sm border-t border-border pt-4">
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Cart Subtotal</span>
+                  <span>{pricingSummary.isVerified ? 'Cart Subtotal' : 'Estimated Subtotal'}</span>
                   <span className="font-semibold text-foreground font-mono">₹{subtotal.toFixed(2)}</span>
                 </div>
 
                 <div className="flex justify-between text-muted-foreground">
                   <span>Estimated Delivery</span>
                   <span className="font-semibold text-foreground font-mono">
-                    {shippingFee === 0 ? <span className="text-emerald-600 font-bold">FREE</span> : `₹${shippingFee.toFixed(2)}`}
+                    {shippingFee === null ? (
+                      <span className="text-xs font-sans text-muted-foreground">
+                        {isRecalculatingTotals ? 'Verifying...' : 'Unverified'}
+                      </span>
+                    ) : shippingFee === 0 ? (
+                      <span className="text-emerald-600 font-bold">FREE</span>
+                    ) : (
+                      `₹${shippingFee.toFixed(2)}`
+                    )}
                   </span>
                 </div>
 
-                {promoDiscount > 0 && (
+                {pricingSummary.isVerified && promoDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                     <span className="flex items-center gap-1">
                       <Sparkles className="h-3.5 w-3.5" />
@@ -597,34 +855,51 @@ export default function CartPage() {
                   </div>
                 )}
 
-                <div className="flex justify-between text-base font-black border-t border-border pt-3">
+                <div className="flex justify-between items-center text-base font-black border-t border-border pt-3">
                   <span>Grand Total</span>
-                  <span className="text-primary text-xl font-mono">₹{total.toFixed(2)}</span>
+                  <span className="text-primary text-xl font-mono">
+                    {total !== null ? (
+                      `₹${total.toFixed(2)}`
+                    ) : (
+                      <span className="text-xs font-sans font-bold text-muted-foreground">
+                        {isRecalculatingTotals ? 'Verifying...' : 'Verification required'}
+                      </span>
+                    )}
+                  </span>
                 </div>
               </div>
 
               {/* Checkout CTA */}
-              {hasUnavailableItems || !hasAvailableItems || Boolean(validationError) ? (
+              {!canProceedToCheckout ? (
                 <div className="space-y-2">
                   <Button
                     disabled
                     className="w-full bg-primary/60 text-primary-foreground font-bold py-6 rounded-2xl text-sm flex items-center justify-center gap-2 cursor-not-allowed"
                   >
-                    Proceed to Checkout
+                    {isRecalculatingTotals ? 'Recalculating Totals...' : 'Proceed to Checkout'}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
-                  <p className="text-[11px] font-semibold text-destructive text-center">
-                    {validationError
-                      ? 'Resolve server pricing check before proceeding.'
-                      : 'Remove or adjust unavailable items to proceed to checkout.'}
+                  <p className="text-[11px] font-semibold text-center text-muted-foreground">
+                    {validationError ? (
+                      <span className="text-destructive">
+                        Resolve server pricing check before proceeding.
+                      </span>
+                    ) : hasUnavailableItems ? (
+                      <span className="text-destructive">
+                        Remove or adjust unavailable items to proceed to checkout.
+                      </span>
+                    ) : (
+                      <span>Waiting for verified server pricing before checkout.</span>
+                    )}
                   </p>
                 </div>
               ) : (
-                <Link href="/checkout" className="block">
-                  <Button className="w-full bg-primary hover:bg-primary/95 text-primary-foreground font-bold py-6 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-primary/20">
-                    Proceed to Checkout
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                <Link
+                  href="/checkout"
+                  className="w-full bg-primary hover:bg-primary/95 text-primary-foreground font-bold py-4 px-6 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-primary/20 transition-colors"
+                >
+                  Proceed to Checkout
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
               )}
 

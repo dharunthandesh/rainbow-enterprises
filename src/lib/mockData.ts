@@ -1999,10 +1999,9 @@ export const mockProducts: Product[] = [
     "weight": "1Kg",
     "stock": 100,
     "is_featured": false,
-    "image_url": "/products/RAINBOW ENTERPRISES/12. Rice/BROKEN-PARBOILED-RICE.jpg",
+    "image_url": "/products/RAINBOW ENTERPRISES/12. Rice/PARBOILED-RICE-1.jpg",
     "created_at": "2026-06-15T12:00:00Z",
     "images": [
-      "/products/RAINBOW ENTERPRISES/12. Rice/BROKEN-PARBOILED-RICE.jpg",
       "/products/RAINBOW ENTERPRISES/12. Rice/PARBOILED-RICE-1.jpg"
     ]
   },
@@ -2323,11 +2322,9 @@ export const mockProducts: Product[] = [
     "weight": "250g",
     "stock": 100,
     "is_featured": false,
-    "image_url": "/products/RAINBOW ENTERPRISES/14. Personal Care Products/OIL-CAKE-TREE-POWDER.jpg",
+    "image_url": "",
     "created_at": "2026-06-15T12:00:00Z",
-    "images": [
-      "/products/RAINBOW ENTERPRISES/14. Personal Care Products/OIL-CAKE-TREE-POWDER.jpg"
-    ]
+    "images": []
   },
   {
     "id": "d0000000-0000-0000-0000-000000000119",
@@ -2397,11 +2394,9 @@ export const mockProducts: Product[] = [
     "weight": "100ml",
     "stock": 100,
     "is_featured": false,
-    "image_url": "/products/RAINBOW ENTERPRISES/14. Personal Care Products/OIL-CAKE-TREE-POWDER.jpg",
+    "image_url": "",
     "created_at": "2026-06-15T12:00:00Z",
-    "images": [
-      "/products/RAINBOW ENTERPRISES/14. Personal Care Products/OIL-CAKE-TREE-POWDER.jpg"
-    ]
+    "images": []
   },
   {
     "id": "d0000000-0000-0000-0000-000000000123",

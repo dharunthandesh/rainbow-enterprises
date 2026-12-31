@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Sparkles,
-  ShoppingBag,
   X,
   Maximize2,
   Minimize2,
@@ -972,7 +971,7 @@ export function AIChatbot() {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 bg-[#18181b] hover:bg-black text-white px-4 py-3 rounded-full shadow-2xl border border-white/20 transition-all duration-300 hover:scale-105 cursor-pointer group"
+          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex items-center gap-2 sm:gap-2.5 bg-[#18181b] hover:bg-black text-white px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-full shadow-2xl border border-white/20 transition-all duration-300 hover:scale-105 cursor-pointer group"
           aria-label="Open AI Shopping Assistant"
         >
           <div className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center flex-shrink-0 group-hover:rotate-12 transition-transform">
@@ -994,10 +993,10 @@ export function AIChatbot() {
       ═══════════════════════════════════════════════════════════════ */}
       {isOpen && (
         <div
-          className={`fixed z-50 bg-[#1c1c1e] text-white shadow-2xl border border-white/10 flex flex-col transition-all duration-300 ease-out overflow-hidden ${
+          className={`fixed z-[60] bg-[#1c1c1e] text-white shadow-2xl border border-white/10 flex flex-col transition-all duration-300 ease-out overflow-hidden ${
             isExpanded
-              ? 'inset-4 sm:inset-10 md:inset-x-20 md:inset-y-10 rounded-2xl'
-              : 'bottom-4 right-4 sm:right-6 w-[380px] sm:w-[420px] max-w-[94vw] h-[640px] max-h-[88vh] rounded-3xl'
+              ? 'inset-3 sm:inset-10 md:inset-x-20 md:inset-y-10 rounded-2xl'
+              : 'bottom-3 left-3 right-3 sm:left-auto sm:bottom-4 sm:right-6 sm:w-[420px] sm:max-w-[94vw] h-[640px] max-h-[85vh] rounded-3xl'
           }`}
         >
           {/* ── Top Header ── */}
@@ -1082,22 +1081,25 @@ export function AIChatbot() {
                         variants.find((v) => v.size === selectedSize) || variants[0];
                       const displayProduct = currentVariant ? currentVariant.product : activeProduct;
                       const currentPrice = displayProduct.price;
-                      const currentImage = encodePublicAssetPath(
-                        displayProduct.image_url || activeProduct.image_url || '/placeholder.png'
-                      );
+                      const rawImage = displayProduct.image_url || activeProduct.image_url || '';
+                      const currentImage = rawImage ? encodePublicAssetPath(rawImage) : '';
 
                       return (
                         <div className="bg-[#202022] rounded-2xl p-4 border border-white/10 shadow-lg space-y-3.5 max-w-[360px]">
                           {/* Product Header Row */}
                           <div className="flex items-center gap-3">
-                            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-black/40 flex-shrink-0 border border-white/10">
-                              <Image
-                                src={currentImage}
-                                alt={displayProduct.name}
-                                fill
-                                sizes="56px"
-                                className="object-cover"
-                              />
+                            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-black/40 flex-shrink-0 border border-white/10 flex items-center justify-center">
+                              {currentImage ? (
+                                <Image
+                                  src={currentImage}
+                                  alt={displayProduct.name}
+                                  fill
+                                  sizes="56px"
+                                  className="object-cover"
+                                />
+                              ) : (
+                                <Sparkles className="h-6 w-6 text-emerald-400" />
+                              )}
                             </div>
 
                             <div className="min-w-0 space-y-0.5">
@@ -1175,14 +1177,18 @@ export function AIChatbot() {
                           >
                             <div className="flex gap-3.5">
                               {/* Product Thumbnail */}
-                              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-black/40 flex-shrink-0 border border-white/10">
-                                <Image
-                                  src={encodePublicAssetPath(prod.image_url || '/placeholder.png')}
-                                  alt={prod.name}
-                                  fill
-                                  sizes="96px"
-                                  className="object-cover"
-                                />
+                              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-black/40 flex-shrink-0 border border-white/10 flex items-center justify-center">
+                                {prod.image_url ? (
+                                  <Image
+                                    src={encodePublicAssetPath(prod.image_url)}
+                                    alt={prod.name}
+                                    fill
+                                    sizes="96px"
+                                    className="object-cover"
+                                  />
+                                ) : (
+                                  <Sparkles className="h-7 w-7 text-emerald-400" />
+                                )}
                               </div>
 
                               {/* Info & Action Column */}
@@ -1279,14 +1285,18 @@ export function AIChatbot() {
                               key={p.id}
                               className="bg-[#2c2c2e] w-[140px] flex-shrink-0 rounded-2xl p-2.5 border border-white/5 space-y-2 relative"
                             >
-                              <div className="relative w-full h-24 rounded-xl overflow-hidden bg-black/40">
-                                <Image
-                                  src={encodePublicAssetPath(p.image_url || '/placeholder.png')}
-                                  alt={p.name}
-                                  fill
-                                  sizes="140px"
-                                  className="object-cover"
-                                />
+                              <div className="relative w-full h-24 rounded-xl overflow-hidden bg-black/40 flex items-center justify-center">
+                                {p.image_url ? (
+                                  <Image
+                                    src={encodePublicAssetPath(p.image_url)}
+                                    alt={p.name}
+                                    fill
+                                    sizes="140px"
+                                    className="object-cover"
+                                  />
+                                ) : (
+                                  <Sparkles className="h-7 w-7 text-emerald-400" />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleOpenSizeSelector(p)}

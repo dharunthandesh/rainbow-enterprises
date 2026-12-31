@@ -1,6 +1,12 @@
-import { createServerClient } from '@supabase/ssr';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+
+export interface PendingSupabaseCookie {
+  name: string;
+  value: string;
+  options?: CookieOptions;
+}
 
 const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
 const supabasePublishableKey = (
@@ -11,9 +17,10 @@ const supabasePublishableKey = (
 
 /**
  * Server-side Supabase client for Server Components, Server Actions, and Route Handlers.
- * Automatically synchronizes user sessions using Next.js async cookies store.
+ * Automatically synchronizes user sessions using Next.js async cookies store, and optionally
+ * captures written cookies so redirect Route Handlers can attach them explicitly to NextResponse.
  */
-export async function createServerSupabaseClient() {
+export async function createServerSupabaseClient(pendingCookies?: PendingSupabaseCookie[]) {
   const cookieStore = await cookies();
 
   return createServerClient(
@@ -25,6 +32,11 @@ export async function createServerSupabaseClient() {
           return cookieStore.getAll();
         },
         setAll(cookiesToSet) {
+          if (pendingCookies) {
+            for (const cookie of cookiesToSet) {
+              pendingCookies.push(cookie);
+            }
+          }
           try {
             cookiesToSet.forEach(({ name, value, options }) => {
               cookieStore.set(name, value, options);

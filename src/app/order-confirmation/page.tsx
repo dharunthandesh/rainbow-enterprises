@@ -87,10 +87,11 @@ function OrderConfirmationContent() {
             Please access your receipt from the checkout confirmation link or sign in to view your orders.
           </p>
         </div>
-        <Link href="/shop">
-          <Button className="bg-primary text-primary-foreground font-bold rounded-xl px-6 py-5">
-            Continue Shopping
-          </Button>
+        <Link
+          href="/shop"
+          className="inline-flex items-center justify-center bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-xl px-6 py-3.5 text-sm transition-colors"
+        >
+          Continue Shopping
         </Link>
       </div>
     );
@@ -122,15 +123,17 @@ function OrderConfirmationContent() {
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/shop">
-            <Button className="bg-primary text-primary-foreground font-bold rounded-xl px-6 py-5">
-              Continue Shopping
-            </Button>
+          <Link
+            href="/shop"
+            className="inline-flex items-center justify-center bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-xl px-6 py-3.5 text-sm transition-colors"
+          >
+            Continue Shopping
           </Link>
-          <Link href="/contact">
-            <Button variant="outline" className="font-bold rounded-xl px-6 py-5">
-              Contact Support
-            </Button>
+          <Link
+            href="/contact"
+            className="inline-flex items-center justify-center border border-border bg-background hover:bg-muted font-bold rounded-xl px-6 py-3.5 text-sm transition-colors"
+          >
+            Contact Support
           </Link>
         </div>
       </div>
@@ -275,17 +278,19 @@ function OrderConfirmationContent() {
 
       {/* Action CTA Buttons */}
       <div className="flex flex-col sm:flex-row justify-center gap-4 print:hidden">
-        <Link href={`/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`}>
-          <Button variant="outline" className="w-full sm:w-auto font-bold rounded-2xl px-6 py-6 border-primary/30 text-primary hover:bg-primary/5">
-            <Truck className="h-4 w-4 mr-2" />
-            Track Shipment
-          </Button>
+        <Link
+          href={`/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`}
+          className="w-full sm:w-auto inline-flex items-center justify-center font-bold rounded-2xl px-6 py-4 text-sm border border-primary/30 text-primary hover:bg-primary/5 transition-colors"
+        >
+          <Truck className="h-4 w-4 mr-2" />
+          Track Shipment
         </Link>
-        <Link href="/shop">
-          <Button className="w-full sm:w-auto bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-2xl px-8 py-6 shadow-md">
-            Continue Shopping
-            <ArrowRight className="h-4 w-4 ml-2" />
-          </Button>
+        <Link
+          href="/shop"
+          className="w-full sm:w-auto inline-flex items-center justify-center bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-2xl px-8 py-4 text-sm shadow-md transition-colors"
+        >
+          Continue Shopping
+          <ArrowRight className="h-4 w-4 ml-2" />
         </Link>
       </div>
     </div>

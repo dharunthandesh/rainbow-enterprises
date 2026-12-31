@@ -3,8 +3,21 @@ import { executeValidatedProfileUpdate } from '@/lib/account/profile';
 import {
   GENERIC_FORGOT_PASSWORD_MESSAGE,
   getRecoveryRedirectUrl,
+  getSignupRedirectUrl,
+  resolveAuthSiteOrigin,
   validatePasswordResetInput,
 } from '@/lib/auth/redirect';
+
+function getClientAuthOrigin(): string {
+  return resolveAuthSiteOrigin({
+    browserOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+    env: {
+      NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+      NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
+      NEXT_PUBLIC_VERCEL_URL: process.env.NEXT_PUBLIC_VERCEL_URL,
+    },
+  });
+}
 import { supabase } from '@/lib/supabase';
 import type { User, AuthChangeEvent, Session } from '@supabase/supabase-js';
 
@@ -278,7 +291,7 @@ export const useAuth = create<AuthState>((set, get) => ({
           throw new Error('Authentication request was superseded by a newer action.');
         }
 
-        const siteUrl = typeof window !== 'undefined' ? window.location.origin : '';
+        const emailRedirectTo = getSignupRedirectUrl(getClientAuthOrigin());
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -287,7 +300,7 @@ export const useAuth = create<AuthState>((set, get) => ({
               full_name: name.trim(),
               phone: phone.trim(),
             },
-            emailRedirectTo: `${siteUrl}/auth/callback`,
+            emailRedirectTo,
           },
         });
 
@@ -425,11 +438,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       throw new Error('Please enter a valid email address.');
     }
 
-    const siteOrigin =
-      typeof window !== 'undefined'
-        ? window.location.origin
-        : process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
-    const redirectTo = getRecoveryRedirectUrl(siteOrigin);
+    const redirectTo = getRecoveryRedirectUrl(getClientAuthOrigin());
 
     const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
       redirectTo,

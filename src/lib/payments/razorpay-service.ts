@@ -349,7 +349,7 @@ export async function handleRazorpayOrderInitPost(
         ? String((rawBody as Record<string, unknown>).paymentMethod).trim().toLowerCase()
         : '';
 
-    if (!COD_ORDERS_ENABLED && (rawMethod === 'cod' || rawMethod === '')) {
+    if (!COD_ORDERS_ENABLED && rawMethod === 'cod') {
       return {
         status: 503,
         body: { code: 'COD_DISABLED_ONLINE_ONLY', error: COD_DISABLED_MESSAGE },
@@ -363,6 +363,16 @@ export async function handleRazorpayOrderInitPost(
         body: {
           code: 'ONLINE_PAYMENT_UNAVAILABLE',
           error: ONLINE_PAYMENT_UNAVAILABLE_MESSAGE,
+        },
+      };
+    }
+
+    if (!COD_ORDERS_ENABLED && rawMethod === '') {
+      return {
+        status: 400,
+        body: {
+          code: 'INVALID_PAYMENT_METHOD',
+          error: 'Unsupported payment method. Rainbow Enterprises accepts Razorpay online payments only.',
         },
       };
     }

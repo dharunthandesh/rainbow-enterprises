@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AUTH_NOTICE_EMAIL_CONFIRMED,
   GENERIC_FORGOT_PASSWORD_MESSAGE,
+  classifyAuthConfirmationError,
   formatPasswordResetError,
   getRecoveryRedirectUrl,
+  getSignupRedirectUrl,
   resolveAuthCallbackRedirect,
+  resolveAuthSiteOrigin,
   sanitizeAuthRedirectPath,
   validatePasswordResetInput,
 } from '@/lib/auth/redirect';
@@ -676,4 +680,240 @@ test('preview deployments are marked noindex across robots.txt and deployment he
   assert.deepEqual(previewRobots, {
     rules: [{ userAgent: '*', disallow: '/' }],
   });
+});
+
+test('signup & recovery redirect helpers distinguish production, staging/preview, and local development', async () => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const mutableSupabase = supabase as unknown as Record<string, unknown>;
+  const origAuth = mutableSupabase.auth;
+  const origFrom = mutableSupabase.from;
+
+  try {
+    // 1. Production origin helper & rejection of accidental localhost NEXT_PUBLIC_SITE_URL on Vercel
+    assert.equal(
+      resolveAuthSiteOrigin({
+        browserOrigin: 'https://rainbow-enterprises-three.vercel.app',
+        env: { VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: 'http://localhost:3000' },
+      }),
+      'https://rainbow-enterprises-three.vercel.app'
+    );
+    assert.equal(
+      resolveAuthSiteOrigin({
+        browserOrigin: undefined,
+        env: {
+          VERCEL_ENV: 'production',
+          NEXT_PUBLIC_SITE_URL: 'http://localhost:3000',
+          VERCEL_PROJECT_PRODUCTION_URL: 'rainbow-enterprises-three.vercel.app',
+        },
+      }),
+      'https://rainbow-enterprises-three.vercel.app'
+    );
+
+    // 2. Staging / Vercel preview origin
+    assert.equal(
+      resolveAuthSiteOrigin({
+        browserOrigin: undefined,
+        env: {
+          VERCEL_ENV: 'preview',
+          NEXT_PUBLIC_SITE_URL: 'https://rainbow-enterprises-three.vercel.app',
+          VERCEL_URL: 'rainbow-enterprises-three-git-stage.vercel.app',
+        },
+      }),
+      'https://rainbow-enterprises-three-git-stage.vercel.app'
+    );
+
+    // 3. Local development fallback
+    assert.equal(
+      resolveAuthSiteOrigin({
+        browserOrigin: undefined,
+        env: {},
+      }),
+      'http://localhost:3000'
+    );
+
+    // 4. Signup URL builder + open redirect sanitization
+    assert.equal(
+      getSignupRedirectUrl('https://rainbow-enterprises-three.vercel.app/'),
+      'https://rainbow-enterprises-three.vercel.app/auth/callback'
+    );
+    assert.equal(
+      getSignupRedirectUrl('http://localhost:3000/'),
+      'http://localhost:3000/auth/callback'
+    );
+    assert.equal(
+      getSignupRedirectUrl('https://rainbow-enterprises-three.vercel.app', '//evil.com'),
+      'https://rainbow-enterprises-three.vercel.app/auth/callback'
+    );
+    assert.equal(
+      getSignupRedirectUrl('https://rainbow-enterprises-three.vercel.app', '/dashboard'),
+      'https://rainbow-enterprises-three.vercel.app/auth/callback?next=%2Fdashboard'
+    );
+
+    // 5. Mocked useAuth.signup in Production browser context supplies production emailRedirectTo
+    const capturedCalls: Array<{ emailRedirectTo?: string; recoveryRedirectTo?: string }> = [];
+    mutableSupabase.auth = {
+      signUp: async (payload: { options?: { emailRedirectTo?: string } }) => {
+        capturedCalls.push({ emailRedirectTo: payload.options?.emailRedirectTo });
+        return { data: { user: { id: 'u-1' }, session: null }, error: null };
+      },
+      resetPasswordForEmail: async (_email: string, opts?: { redirectTo?: string }) => {
+        capturedCalls.push({ recoveryRedirectTo: opts?.redirectTo });
+        return { data: {}, error: null };
+      },
+    };
+    mutableSupabase.from = () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: null, error: null }),
+        }),
+      }),
+    });
+
+    (globalThis as Record<string, unknown>).window = {
+      location: { origin: 'https://rainbow-enterprises-three.vercel.app' },
+    };
+    const prodSignup = await useAuth.getState().signup('Asha', 'asha@example.com', 'Secret123!');
+    assert.equal(prodSignup.needsEmailConfirmation, true);
+    assert.equal(
+      capturedCalls[0]?.emailRedirectTo,
+      'https://rainbow-enterprises-three.vercel.app/auth/callback'
+    );
+
+    await useAuth.getState().requestPasswordReset('asha@example.com');
+    assert.equal(
+      capturedCalls[1]?.recoveryRedirectTo,
+      'https://rainbow-enterprises-three.vercel.app/auth/callback?type=recovery&next=%2Freset-password'
+    );
+
+    // 6. Mocked useAuth.signup in Local Development context supplies localhost emailRedirectTo
+    (globalThis as Record<string, unknown>).window = {
+      location: { origin: 'http://localhost:3000' },
+    };
+    await useAuth.getState().signup('Ravi', 'ravi@example.com', 'Secret123!');
+    assert.equal(capturedCalls[2]?.emailRedirectTo, 'http://localhost:3000/auth/callback');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
+    if (origAuth === undefined) {
+      delete mutableSupabase.auth;
+    } else {
+      mutableSupabase.auth = origAuth;
+    }
+    if (origFrom === undefined) {
+      delete mutableSupabase.from;
+    } else {
+      mutableSupabase.from = origFrom;
+    }
+    useAuth.setState({ user: null, isLoading: false });
+  }
+});
+
+test('email confirmation callback establishes verified session, rejects open redirects, and handles expired/invalid/used links', async () => {
+  const prodOrigin = 'https://rainbow-enterprises-three.vercel.app';
+  const sessionJwt = makeJwtWithClaims({
+    sub: 'customer-123',
+    session_id: 'sess-confirm-1',
+    amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }],
+  });
+
+  // 1. Valid PKCE email confirmation exchanges code cleanly, sets notice cookie, NEVER mints recovery cookie
+  let exchangedCode: string | null = null;
+  const confirmOk = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?code=pkce-confirm-code-123`),
+    {
+      exchangeCode: async (code) => {
+        exchangedCode = code;
+        return { error: null, userId: 'customer-123', accessToken: sessionJwt };
+      },
+      isProduction: true,
+    }
+  );
+  assert.equal(exchangedCode, 'pkce-confirm-code-123');
+  assert.equal(confirmOk.redirectUrl, `${prodOrigin}/`);
+  assert.equal(confirmOk.setRecoveryCookieValue, undefined);
+  assert.equal(confirmOk.setAuthNoticeCookieValue, AUTH_NOTICE_EMAIL_CONFIRMED);
+  assert.equal(confirmOk.authNoticeCookieOptions?.secure, true);
+
+  // 2. Valid token_hash confirmation path also succeeds cleanly
+  let verifiedOtpArgs: { tokenHash: string; type: string } | null = null;
+  const otpConfirmOk = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?token_hash=th-123&type=signup&next=%2Fdashboard`),
+    {
+      exchangeCode: async () => ({ error: { message: 'not used' } }),
+      verifyOtp: async (params) => {
+        verifiedOtpArgs = params;
+        return { error: null, userId: 'customer-123', accessToken: sessionJwt };
+      },
+      isProduction: true,
+    }
+  );
+  assert.deepEqual(verifiedOtpArgs, { tokenHash: 'th-123', type: 'signup' });
+  assert.equal(otpConfirmOk.redirectUrl, `${prodOrigin}/dashboard`);
+  assert.equal(otpConfirmOk.setAuthNoticeCookieValue, AUTH_NOTICE_EMAIL_CONFIRMED);
+
+  // 3. Open redirect protection preserves same-origin safety even during valid email confirmation
+  const openRedirectConfirm = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?code=pkce-confirm-code-456&next=${encodeURIComponent('https://evil.com')}`),
+    {
+      exchangeCode: async () => ({ error: null, userId: 'customer-123', accessToken: sessionJwt }),
+      isProduction: true,
+    }
+  );
+  assert.equal(openRedirectConfirm.redirectUrl, `${prodOrigin}/`);
+
+  // 4. Expired confirmation link (provider error OR exchange failure)
+  assert.equal(
+    classifyAuthConfirmationError({ errorCode: 'otp_expired' }),
+    'confirmation_link_expired'
+  );
+  const expiredProviderCb = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`),
+    {
+      exchangeCode: async () => ({ error: null }),
+      isProduction: true,
+    }
+  );
+  assert.equal(expiredProviderCb.redirectUrl, `${prodOrigin}/?auth_error=confirmation_link_expired`);
+  assert.equal(expiredProviderCb.setAuthNoticeCookieValue, undefined);
+
+  const expiredExchangeCb = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?code=expired-pkce-code`),
+    {
+      exchangeCode: async () => ({ error: { message: 'Token has expired or is invalid' } }),
+      isProduction: true,
+    }
+  );
+  assert.equal(expiredExchangeCb.redirectUrl, `${prodOrigin}/?auth_error=confirmation_link_expired`);
+
+  // 5. Already-used / invalid / missing code confirmation links fail gracefully
+  const usedCodeCb = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback?code=already-used-code`),
+    {
+      exchangeCode: async () => ({ error: { message: 'both auth code and code verifier should be non-empty' } }),
+      isProduction: true,
+    }
+  );
+  assert.equal(usedCodeCb.redirectUrl, `${prodOrigin}/?auth_error=confirmation_link_invalid`);
+  assert.equal(usedCodeCb.setAuthNoticeCookieValue, undefined);
+
+  const missingCodeCb = await handleAuthCallbackGet(
+    new URL(`${prodOrigin}/auth/callback`),
+    {
+      exchangeCode: async () => ({ error: null }),
+      isProduction: true,
+    }
+  );
+  assert.equal(missingCodeCb.redirectUrl, `${prodOrigin}/?auth_error=confirmation_link_invalid`);
+
+  // 6. Route handler source guarantees explicit pendingCookies attachment and Cache-Control: no-store
+  const routeSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/auth/callback/route.ts'),
+    'utf8'
+  );
+  assert.equal(routeSrc.includes('pendingCookies'), true);
+  assert.equal(routeSrc.includes("response.headers.set('Cache-Control', 'no-store')"), true);
+  assert.equal(routeSrc.includes('response.cookies.set(cookie.name, cookie.value, cookie.options)'), true);
 });

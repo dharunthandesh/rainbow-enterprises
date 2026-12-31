@@ -284,11 +284,11 @@ export function EditorialHero({ totalProductsCount }: { totalProductsCount?: num
             </div>
           </div>
 
-          {/* ════ CENTER & RIGHT: Product Centerpiece + Rotating Pin Badge (Clean Background) ════ */}
-          <div className="lg:col-span-7 relative flex items-center justify-center min-h-[260px] sm:min-h-[300px] lg:min-h-[350px]">
+          {/* ════ CENTER & RIGHT: Product Centerpiece + Rotating Pin Badge (Clean Non-Overlapping Layout) ════ */}
+          <div className="lg:col-span-7 relative flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-2 min-h-[260px] sm:min-h-[300px] lg:min-h-[350px] pb-3 sm:pb-0">
             
             {/* ── Central Hero Product Showcase ── */}
-            <div className="relative z-10 w-full max-w-[240px] sm:max-w-[280px] lg:max-w-[320px] h-[240px] sm:h-[280px] lg:h-[320px] flex items-center justify-center group">
+            <div className="relative z-10 w-full max-w-[220px] sm:max-w-[250px] lg:max-w-[290px] xl:max-w-[320px] h-[220px] sm:h-[260px] lg:h-[300px] xl:h-[320px] flex items-center justify-center group shrink-0">
               
               {/* Product reflection / shadow on the ground */}
               <div className="absolute bottom-2 w-3/4 h-8 bg-black/50 blur-xl rounded-full scale-y-50 pointer-events-none" />
@@ -322,13 +322,12 @@ export function EditorialHero({ totalProductsCount }: { totalProductsCount?: num
 
             {/* ═══════════════════════════════════════════════════════════════
                 THE CALLOUT POINTER LINE & ROTATING CIRCULAR STAMP BADGE
-                (Directly adapted from the reference image)
             ═══════════════════════════════════════════════════════════════ */}
-            <div className="absolute -bottom-2 right-0 sm:right-2 lg:bottom-0 lg:right-4 z-30 flex items-center">
+            <div className="relative sm:self-end z-30 flex items-center shrink-0 mb-2 sm:mb-4">
               
-              {/* Angled Leader Line (Hidden on tiny mobile, visible sm+) */}
+              {/* Angled Leader Line (Hidden on tiny mobile, visible md+) */}
               <svg
-                className="hidden sm:block absolute right-[105px] bottom-[55px] w-[150px] h-[75px] pointer-events-none"
+                className="hidden md:block absolute right-[122px] bottom-[58px] w-[105px] lg:w-[130px] h-[65px] pointer-events-none"
                 viewBox="0 0 150 75"
                 fill="none"
               >
@@ -349,7 +348,7 @@ export function EditorialHero({ totalProductsCount }: { totalProductsCount?: num
                   type="button"
                   onClick={handleQuickAdd}
                   aria-label={`Quick add ${current.name} (${current.weight}) to cart`}
-                  className="cursor-pointer relative w-[115px] h-[115px] sm:w-[130px] sm:h-[130px] rounded-full p-2 flex items-center justify-center transition-transform duration-300 hover:scale-105 active:scale-95 border-0"
+                  className="cursor-pointer relative w-[104px] h-[104px] sm:w-[120px] sm:h-[120px] lg:w-[130px] lg:h-[130px] rounded-full p-2 flex items-center justify-center transition-transform duration-300 hover:scale-105 active:scale-95 border-0"
                   style={{
                     background: 'radial-gradient(circle, rgba(203,81,39,0.92) 0%, rgba(158,54,18,0.98) 100%)',
                     boxShadow: '0 10px 30px rgba(203,81,39,0.4), 0 0 0 2px rgba(255,255,255,0.2)',

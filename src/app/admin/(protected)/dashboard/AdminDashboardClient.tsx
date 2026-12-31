@@ -114,9 +114,11 @@ function MetricCard({ title, value, icon: Icon, color, sub }: { title: string; v
       className="bg-white/5 border border-white/10 rounded-2xl p-5 flex items-start justify-between gap-3"
     >
       <div>
-        <p className="text-xs font-bold text-white/40 uppercase tracking-wider mb-1">{title}</p>
-        <p className="text-2xl font-black text-white">{value}</p>
-        {sub && <p className="text-xs text-white/30 mt-1">{sub}</p>}
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-white/40 uppercase tracking-wider mb-1">{title}</p>
+          <p className="text-2xl font-black text-white break-words">{value}</p>
+          {sub && <p className="text-xs text-white/30 mt-1">{sub}</p>}
+        </div>
       </div>
       <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${color}`}>
         <Icon className="h-5 w-5" />
@@ -1519,10 +1521,10 @@ export function AdminDashboardClient({
   return (
     <div className="min-h-screen bg-[#0a1a0f] text-white flex flex-col">
       {/* Top Nav */}
-      <header className="sticky top-0 z-40 bg-[#0d1f13]/95 backdrop-blur-xl border-b border-white/10 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex items-center justify-between h-16 gap-4">
+      <header className="sticky top-0 z-40 bg-[#0d1f13]/95 backdrop-blur-xl border-b border-white/10 px-3 sm:px-6 lg:px-8 py-2.5 lg:py-0">
+        <div className="max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between lg:h-16 gap-2.5 sm:gap-4">
           {/* Brand */}
-          <div className="flex items-center gap-3 flex-shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 flex-shrink-0 order-1">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1e3b26] to-[#2d5a3d] border border-[#4ade80]/20 flex items-center justify-center">
               <Leaf className="h-4 w-4 text-[#4ade80]" />
             </div>
@@ -1532,7 +1534,7 @@ export function AdminDashboardClient({
           </div>
 
           {/* Navigation Tabs */}
-          <nav className="flex items-center gap-1 bg-white/5 rounded-xl p-1 overflow-x-auto">
+          <nav className="order-3 lg:order-2 w-full lg:w-auto flex flex-wrap sm:flex-nowrap items-center justify-center sm:justify-start gap-1 bg-white/5 rounded-xl p-1 min-w-0">
             {[
               { id: 'overview', label: 'Overview', icon: LayoutDashboard },
               { id: 'orders', label: 'Orders', icon: ShoppingBag },
@@ -1543,7 +1545,7 @@ export function AdminDashboardClient({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === tab.id ? 'bg-[#1e3b26] text-[#4ade80] shadow-sm' : 'text-white/40 hover:text-white/70'
                 }`}
               >
@@ -1554,7 +1556,7 @@ export function AdminDashboardClient({
           </nav>
 
           {/* Right Action Icons */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 order-2 lg:order-3 shrink-0">
             {/* Store Link */}
             <a
               href="/"
@@ -1655,7 +1657,7 @@ export function AdminDashboardClient({
             )}
 
             {/* Order & Revenue Metric Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricCard
                 title="Total Orders"
                 value={String(dashboardData.stats.totalOrders)}
@@ -1770,7 +1772,7 @@ export function AdminDashboardClient({
             </div>
 
             {/* Catalog & Category Metric Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricCard
                 title="Total Products"
                 value={String(dashboardData.stats.totalProducts)}
@@ -1804,7 +1806,7 @@ export function AdminDashboardClient({
             {/* Orders by Status */}
             <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
               <h2 className="text-sm font-black text-white/50 uppercase tracking-wider mb-4">Orders Pipeline Status</h2>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
                 {Object.entries(STATUS_CONFIG).map(([status, cfg]) => {
                   const count =
                     dashboardData.statusCounts[status as keyof typeof STATUS_CONFIG] ?? 0;
@@ -2458,7 +2460,7 @@ export function AdminDashboardClient({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="font-bold text-white/50 uppercase">Category</label>
                           <select
@@ -2487,7 +2489,7 @@ export function AdminDashboardClient({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="space-y-1">
                           <label className="font-bold text-white/50 uppercase">Price (₹)</label>
                           <input
@@ -2870,7 +2872,7 @@ export function AdminDashboardClient({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="font-bold text-white/50 uppercase">Discount Type</label>
                           <select
@@ -2902,7 +2904,7 @@ export function AdminDashboardClient({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="font-bold text-white/50 uppercase">Min Cart Value (₹)</label>
                           <input
@@ -2943,7 +2945,7 @@ export function AdminDashboardClient({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="font-bold text-white/50 uppercase">Starts At</label>
                           <input

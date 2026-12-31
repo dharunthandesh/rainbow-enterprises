@@ -65,26 +65,27 @@ export function Navbar() {
 
   return (
     <>
-      {/* Top Announcement Bar - FREE Delivery Across India */}
-      <div className="fixed top-0 left-0 right-0 z-50 bg-[#132c1c] text-[#f6d7b0] py-1 px-4 text-[10.5px] sm:text-xs font-bold tracking-wide text-center flex items-center justify-center gap-2 border-b border-[#254d31] shadow-xs select-none">
-        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
-          <Truck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-          <span className="font-black text-white">FREE Delivery Across India</span>
-          <span className="text-[#f6d7b0] font-medium inline">on orders of ₹500 and above</span>
+      <div className="fixed top-0 left-0 right-0 z-50 flex flex-col pointer-events-none">
+        {/* Top Announcement Bar - FREE Delivery Across India */}
+        <div className="pointer-events-auto w-full bg-[#132c1c] text-[#f6d7b0] py-1.5 px-3 sm:px-4 text-[10.5px] sm:text-xs font-bold tracking-wide text-center flex items-center justify-center gap-2 border-b border-[#254d31] shadow-xs select-none">
+          <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
+            <Truck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <span className="font-black text-white">FREE Delivery Across India</span>
+            <span className="text-[#f6d7b0] font-medium inline">on orders of ₹500 and above</span>
+          </div>
+          <span className="hidden lg:inline text-white/30">•</span>
+          <span className="hidden lg:inline text-white/80 font-medium">Pan-India Express Dispatch in 24 Hours</span>
         </div>
-        <span className="hidden md:inline text-white/30">•</span>
-        <span className="hidden md:inline text-white/80 font-medium">Pan-India Express Dispatch in 24 Hours</span>
-      </div>
 
-      <header className={`fixed top-7 sm:top-8 left-0 right-0 z-50 px-4 sm:px-6 lg:px-8 transition-all duration-300 pointer-events-none`}>
-        <div className={`pointer-events-auto mx-auto max-w-7xl bg-white/95 backdrop-blur-md rounded-2xl md:rounded-full border border-gray-200/60 shadow-md flex items-center justify-between py-3 px-3 sm:px-6 md:px-8 transition-all duration-300 ${isScrolled ? 'py-2.5 shadow-lg' : ''}`}>
+        <header className="w-full pt-2 px-3 sm:px-6 lg:px-8 transition-all duration-300 pointer-events-none">
+          <div className={`pointer-events-auto mx-auto max-w-7xl bg-white/95 backdrop-blur-md rounded-2xl lg:rounded-full border border-gray-200/60 shadow-md flex items-center justify-between gap-2 py-2.5 sm:py-3 px-3 sm:px-5 lg:px-8 transition-all duration-300 ${isScrolled ? 'py-2 sm:py-2.5 shadow-lg' : ''}`}>
           
-          {/* Left: Brand Name / Logo */}
-          <Link
-            href="/"
-            className="group select-none flex items-center gap-2.5 sm:gap-3 text-left focus:outline-none"
-            style={{ textDecoration: 'none' }}
-          >
+            {/* Left: Brand Name / Logo */}
+            <Link
+              href="/"
+              className="group select-none flex items-center gap-2 sm:gap-3 text-left focus:outline-none min-w-0 shrink-0"
+              style={{ textDecoration: 'none' }}
+            >
             {/* Leaf Icon & Text Stack inside a flex row */}
             <div className="flex flex-col items-center justify-center flex-shrink-0">
               {/* Leaf Icon */}
@@ -112,8 +113,8 @@ export function Navbar() {
               </div>
             </div>
 
-            {/* Tagline (Desktop only) */}
-            <div className="hidden lg:flex flex-col justify-center border-l border-gray-200 pl-3 h-8">
+            {/* Tagline (Desktop xl+) */}
+            <div className="hidden xl:flex flex-col justify-center border-l border-gray-200 pl-3 h-8">
               <span className="font-sans text-[9px] font-bold text-[#1e3b26]/75 uppercase tracking-wide leading-tight">
                 Bringing Authentic
               </span>
@@ -124,7 +125,7 @@ export function Navbar() {
           </Link>
 
           {/* Center: Nav Links */}
-          <nav className="hidden md:flex items-center gap-5 lg:gap-7">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-7">
             {navLinks.map((link) => {
               const isActive = pathname === link.href;
               return (
@@ -147,17 +148,14 @@ export function Navbar() {
           </nav>
 
           {/* Right: Action Buttons */}
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 pr-0.5">
             {/* Search */}
-            <Link href="/shop" aria-label="Search organic products">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Search organic products"
-                className="hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer animate-none"
-              >
-                <Search className="h-4.5 w-4.5" />
-              </Button>
+            <Link
+              href="/shop"
+              aria-label="Search organic products"
+              className="inline-flex items-center justify-center hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer transition-colors"
+            >
+              <Search className="h-4.5 w-4.5" />
             </Link>
 
             {/* Account / Login */}
@@ -265,14 +263,14 @@ export function Navbar() {
               </span>
             </Button>
 
-            {/* Mobile menu toggle — only visible on small screens */}
+            {/* Mobile/tablet menu toggle */}
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={isMobileMenuOpen}
-              className="md:hidden hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer animate-none"
+              className="lg:hidden hover:bg-[#1e3b26]/5 rounded-full text-gray-700 hover:text-[#1e3b26] h-8.5 w-8.5 cursor-pointer animate-none"
             >
               {isMobileMenuOpen ? (
                 <X className="h-5 w-5" />
@@ -281,8 +279,9 @@ export function Navbar() {
               )}
             </Button>
           </div>
-        </div>
-      </header>
+          </div>
+        </header>
+      </div>
 
       {/* Mobile Navigation Drawer */}
       <AnimatePresence>
@@ -294,7 +293,7 @@ export function Navbar() {
               animate={{ opacity: 0.5 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsMobileMenuOpen(false)}
-              className="fixed inset-0 bg-black/60 z-40 md:hidden backdrop-blur-xs"
+              className="fixed inset-0 bg-black/60 z-[55] lg:hidden backdrop-blur-xs"
             />
             {/* Animated Menu Drawer */}
             <motion.div
@@ -302,7 +301,7 @@ export function Navbar() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -15, scale: 0.96 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="fixed top-20 left-4 right-4 z-40 md:hidden rounded-2xl border border-gray-200/60 bg-white shadow-xl px-4 py-4"
+              className="fixed top-[6.75rem] sm:top-[6.25rem] left-3 right-3 sm:left-6 sm:right-6 z-[55] lg:hidden rounded-2xl border border-gray-200/60 bg-white shadow-xl px-4 py-4 max-h-[calc(100vh-8rem)] overflow-y-auto"
             >
               <div className="space-y-1">
                 {navLinks.map((link) => {

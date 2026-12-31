@@ -222,10 +222,11 @@ function ResetPasswordContent() {
               >
                 Request New Reset Link
               </Button>
-              <Link href="/" className="block">
-                <Button variant="outline" className="w-full py-5 rounded-xl font-semibold">
-                  Return to Home
-                </Button>
+              <Link
+                href="/"
+                className="w-full inline-flex items-center justify-center border border-border bg-background hover:bg-muted py-3.5 px-4 rounded-xl text-sm font-semibold transition-colors"
+              >
+                Return to Home
               </Link>
             </div>
           </div>
@@ -244,16 +245,18 @@ function ResetPasswordContent() {
             </div>
 
             <div className="space-y-3">
-              <Link href="/dashboard" className="block">
-                <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground py-6 rounded-xl font-semibold flex items-center justify-center gap-2">
-                  Go to Your Dashboard
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+              <Link
+                href="/dashboard"
+                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground py-4 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                Go to Your Dashboard
+                <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href="/shop" className="block">
-                <Button variant="outline" className="w-full py-5 rounded-xl font-semibold">
-                  Browse Organic Storefront
-                </Button>
+              <Link
+                href="/shop"
+                className="w-full inline-flex items-center justify-center border border-border bg-background hover:bg-muted py-3.5 px-4 rounded-xl text-sm font-semibold transition-colors"
+              >
+                Browse Organic Storefront
               </Link>
             </div>
           </div>

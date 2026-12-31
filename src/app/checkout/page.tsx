@@ -1,6 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -20,13 +27,25 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
+  Leaf,
 } from 'lucide-react';
 import { useCart, isProductAvailable, formatCartSyncNotice } from '@/store/useCart';
 import {
-  FREE_DELIVERY_THRESHOLD,
-  STANDARD_SHIPPING_FEE,
+  type CheckoutLineInput,
   type CheckoutValidationResult,
 } from '@/lib/checkout/pricing';
+import {
+  buildValidationSnapshotKey,
+  canProceedWithValidatedCart,
+  createInitialValidationSnapshotState,
+  getRateLimitRemainingSeconds,
+  getVerifiedResultForSnapshot,
+  normalizeValidationCouponCode,
+  parseRetryAfterSeconds,
+  resolvePricingSummary,
+  shouldAcceptValidationResponse,
+  type ServerValidationSnapshotState,
+} from '@/lib/checkout/validation-state';
 import type { CreatedOrderConfirmationSummary } from '@/lib/checkout/orders';
 import {
   openRazorpayStandardCheckout,
@@ -216,9 +235,11 @@ export default function CheckoutPage() {
   const [promoError, setPromoError] = useState('');
   const [promoSuccess, setPromoSuccess] = useState('');
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [serverValidation, setServerValidation] = useState<ServerValidationResponse | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [validationState, setValidationState] = useState<
+    ServerValidationSnapshotState<ServerValidationResponse>
+  >(() => createInitialValidationSnapshotState());
   const [isValidatingCart, setIsValidatingCart] = useState(false);
+  const [cooldownNowMs, setCooldownNowMs] = useState(() => Date.now());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentPhase, setPaymentPhase] = useState<PaymentLifecyclePhase>('idle');
@@ -233,23 +254,64 @@ export default function CheckoutPage() {
   const [unresolvedConflictNotice, setUnresolvedConflictNotice] = useState<string | null>(null);
   const [identityChangedBlock, setIdentityChangedBlock] = useState(false);
 
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const skipNextEffectKeyRef = useRef<string | null>(null);
+
   // Release any stale in-tab submission lock if checkout was reloaded or interrupted
   useEffect(() => {
     releaseCheckoutSubmitLock();
   }, []);
 
-  const itemsPayloadKey = JSON.stringify(
-    items.map((item) => ({ productId: item.product.id, quantity: item.quantity }))
+  const lineItemsPayload = useMemo<CheckoutLineInput[]>(
+    () =>
+      items.map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      })),
+    [items]
   );
+
+  const itemsPayloadKey = useMemo(
+    () => JSON.stringify(lineItemsPayload),
+    [lineItemsPayload]
+  );
+
+  const currentItemsKey = useMemo(
+    () => buildValidationSnapshotKey(lineItemsPayload, null),
+    [lineItemsPayload]
+  );
+
+  const currentSnapshotKey = useMemo(
+    () => buildValidationSnapshotKey(lineItemsPayload, appliedCouponCode),
+    [lineItemsPayload, appliedCouponCode]
+  );
+
+  const currentItemsKeyRef = useRef(currentItemsKey);
+  const currentSnapshotKeyRef = useRef(currentSnapshotKey);
+  const latestLineItemsRef = useRef(lineItemsPayload);
+  useEffect(() => {
+    currentItemsKeyRef.current = currentItemsKey;
+    currentSnapshotKeyRef.current = currentSnapshotKey;
+    latestLineItemsRef.current = lineItemsPayload;
+  }, [currentItemsKey, currentSnapshotKey, lineItemsPayload]);
 
   const validateCheckoutWithServer = useCallback(
     async (
       couponToValidate: string | null,
-      options?: { preserveGuestSessionOnly?: boolean }
-    ) => {
-      if (items.length === 0) {
-        setServerValidation(null);
-        setValidationError(null);
+      options?: {
+        preserveGuestSessionOnly?: boolean;
+        explicitPromoAttempt?: boolean;
+      }
+    ): Promise<ServerValidationResponse | null> => {
+      const targetItems = latestLineItemsRef.current;
+      if (targetItems.length === 0) {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+          abortControllerRef.current = null;
+        }
+        setValidationState(createInitialValidationSnapshotState());
+        setIsValidatingCart(false);
         return null;
       }
 
@@ -261,18 +323,34 @@ export default function CheckoutPage() {
       const preserveGuestSessionOnly =
         options?.preserveGuestSessionOnly ?? (!user && hasAmbiguousAttempt);
 
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const requestSeq = ++requestSeqRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const reqItemsKey = buildValidationSnapshotKey(targetItems, null);
+      const reqSnapshotKey = buildValidationSnapshotKey(targetItems, couponToValidate);
+
       setIsValidatingCart(true);
-      setValidationError(null);
+      setValidationState((prev) => ({
+        status: 'recalculating',
+        snapshotKey: reqSnapshotKey,
+        result: null,
+        errorMessage: null,
+        retryAfterSeconds: prev.retryAfterSeconds,
+        retryAvailableAtMs: prev.retryAvailableAtMs,
+      }));
+
       try {
         const response = await fetch('/api/checkout/validate', {
           method: 'POST',
           credentials: 'same-origin',
+          signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            items: items.map((item) => ({
-              productId: item.product.id,
-              quantity: item.quantity,
-            })),
+            items: targetItems,
             couponCode: couponToValidate,
             preserveGuestSessionOnly,
           }),
@@ -281,11 +359,68 @@ export default function CheckoutPage() {
           | ServerValidationResponse
           | null;
 
+        const accepted = options?.explicitPromoAttempt
+          ? !controller.signal.aborted &&
+            requestSeq === requestSeqRef.current &&
+            reqItemsKey === currentItemsKeyRef.current
+          : shouldAcceptValidationResponse({
+              requestSeq,
+              activeRequestSeq: requestSeqRef.current,
+              requestSnapshotKey: reqSnapshotKey,
+              currentSnapshotKey: currentSnapshotKeyRef.current,
+              signalAborted: controller.signal.aborted,
+            });
+
+        if (!accepted) {
+          return null;
+        }
+
+        if (response.status === 429) {
+          const retryAfterSeconds = parseRetryAfterSeconds(
+            response.headers.get('Retry-After')
+          );
+          const nowMs = Date.now();
+          setCooldownNowMs(nowMs);
+          setValidationState({
+            status: 'rate_limited',
+            snapshotKey: reqSnapshotKey,
+            result: null,
+            errorMessage:
+              body?.error ||
+              `Too many checkout pricing checks. Please wait ${retryAfterSeconds}s and retry.`,
+            retryAfterSeconds,
+            retryAvailableAtMs: nowMs + retryAfterSeconds * 1000,
+          });
+          return null;
+        }
+
         if (!response.ok || !body) {
           throw new Error(body?.error || 'Unable to verify checkout pricing with the server.');
         }
 
-        setServerValidation(body);
+        const resolvedSnapshotKey = buildValidationSnapshotKey(
+          targetItems,
+          body.appliedCouponCode
+        );
+
+        if (options?.explicitPromoAttempt) {
+          const nextApplied = body.appliedCouponCode || null;
+          if (
+            nextApplied !== (appliedCouponCode ? normalizeValidationCouponCode(appliedCouponCode) : null)
+          ) {
+            skipNextEffectKeyRef.current = resolvedSnapshotKey;
+          }
+        }
+
+        setValidationState({
+          status: 'verified',
+          snapshotKey: options?.explicitPromoAttempt ? resolvedSnapshotKey : reqSnapshotKey,
+          result: body,
+          errorMessage: null,
+          retryAfterSeconds: null,
+          retryAvailableAtMs: null,
+        });
+
         const sessionOk = body.guestSessionValid !== false;
         setGuestSessionValid(sessionOk);
         if (sessionOk) {
@@ -294,15 +429,30 @@ export default function CheckoutPage() {
         }
         return body;
       } catch (err) {
+        if (controller.signal.aborted || requestSeq !== requestSeqRef.current) {
+          return null;
+        }
         const message =
           err instanceof Error ? err.message : 'Unable to verify checkout pricing with the server.';
-        setValidationError(message);
+        setValidationState({
+          status: 'error',
+          snapshotKey: reqSnapshotKey,
+          result: null,
+          errorMessage: message,
+          retryAfterSeconds: null,
+          retryAvailableAtMs: null,
+        });
         return null;
       } finally {
-        setIsValidatingCart(false);
+        if (requestSeq === requestSeqRef.current) {
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+          setIsValidatingCart(false);
+        }
       }
     },
-    [items, user]
+    [appliedCouponCode, user]
   );
 
   // Sync live product inventory when entering /checkout (including direct navigation)
@@ -334,170 +484,213 @@ export default function CheckoutPage() {
   // Revalidate authoritative totals and coupons on mount & whenever items or coupon change
   useEffect(() => {
     if (!isClient) return;
-    const parsedItems = JSON.parse(itemsPayloadKey) as Array<{ productId: string; quantity: number }>;
-    if (parsedItems.length === 0) return;
+    if (lineItemsPayload.length === 0) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      return;
+    }
+
+    if (skipNextEffectKeyRef.current === currentSnapshotKey) {
+      skipNextEffectKeyRef.current = null;
+      return;
+    }
 
     const existingAttempt = readStoredAttempt();
     const hasAmbiguousAttempt = Boolean(
       existingAttempt &&
         (existingAttempt.status === 'submitting' || existingAttempt.status === 'ambiguous')
     );
-    const preserveGuestSessionOnly = !user && hasAmbiguousAttempt;
 
     let active = true;
-    fetch('/api/checkout/validate', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: parsedItems,
-        couponCode: appliedCouponCode,
-        preserveGuestSessionOnly,
-      }),
-    })
-      .then(async (response) => {
-        const body = (await response.json().catch(() => null)) as
-          | ServerValidationResponse
-          | null;
-        if (!active) return;
-        if (!response.ok || !body) {
-          throw new Error(body?.error || 'Unable to verify checkout pricing with the server.');
+    void validateCheckoutWithServer(appliedCouponCode, {
+      preserveGuestSessionOnly: !user && hasAmbiguousAttempt,
+    }).then((body) => {
+      if (!active || !body) return;
+      const sessionOk = body.guestSessionValid !== false;
+      const currentIdentityTag = body.callerIdentityId || null;
+
+      if (existingAttempt && hasAmbiguousAttempt) {
+        if (existingAttempt.status === 'submitting') {
+          writeStoredAttempt({
+            ...existingAttempt,
+            status: 'ambiguous',
+          });
         }
-        setServerValidation(body);
-        setValidationError(null);
-        const sessionOk = body.guestSessionValid !== false;
-        const currentIdentityTag = body.callerIdentityId || null;
-        setGuestSessionValid(sessionOk);
 
-        if (existingAttempt && hasAmbiguousAttempt) {
-          if (existingAttempt.status === 'submitting') {
-            writeStoredAttempt({
-              ...existingAttempt,
-              status: 'ambiguous',
-            });
-          }
-
-          if (!user && (!sessionOk || !currentIdentityTag)) {
-            setPendingRazorpaySession(null);
-            setGuestSessionBlockedNotice(
-              'A previous order attempt has an unconfirmed status and your original guest checkout session is missing or expired. To prevent creating a duplicate order, further submissions in this session are blocked. Please contact store support to confirm your order status.'
-            );
-            setAmbiguousAttemptNotice(null);
-            setUnresolvedConflictNotice(null);
-            setIdentityChangedBlock(true);
-          } else if (!currentIdentityTag || existingAttempt.identityTag !== currentIdentityTag) {
-            setPendingRazorpaySession(null);
-            setUnresolvedConflictNotice(
-              'Your verified checkout account or session changed while a previous order attempt may still be pending confirmation. To prevent a duplicate order, silent retries and new submissions are blocked. Restore your original session or contact store support to verify your order status.'
-            );
-            setAmbiguousAttemptNotice(null);
-            setGuestSessionBlockedNotice(null);
-            setIdentityChangedBlock(true);
-          } else {
-            setAmbiguousAttemptNotice(
-              'A previous payment attempt may still be pending confirmation. Checking your order status safely recovers it without creating a duplicate.'
-            );
-            setGuestSessionBlockedNotice(null);
-            setUnresolvedConflictNotice(null);
-            setIdentityChangedBlock(false);
-
-            void fetch('/api/checkout/razorpay/status', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                requestId: existingAttempt.requestId,
-                expectedIdentityTag: currentIdentityTag,
-              }),
-            })
-              .then(async (statusRes) => {
-                const statusBody = (await statusRes.json().catch(() => null)) as {
-                  exists?: boolean;
-                  state?: string;
-                  order?: CreatedOrderConfirmationSummary;
-                  razorpay?: RazorpayModalOrderPayload | null;
-                } | null;
-                if (!active || !statusRes.ok || !statusBody) return;
-
-                if (statusBody.state === 'PAID' && statusBody.order) {
-                  writeStoredAttempt(null);
-                  setPendingRazorpaySession(null);
-                  setAmbiguousAttemptNotice(null);
-                  clearCart();
-                  const params = new URLSearchParams({ orderNumber: statusBody.order.orderNumber });
-                  router.push(`/order-confirmation?${params.toString()}`);
-                } else if (statusBody.state === 'PENDING_PAYMENT' && statusBody.order && statusBody.razorpay) {
-                  setPendingRazorpaySession({
-                    requestId: existingAttempt.requestId,
-                    identityTag: currentIdentityTag,
-                    order: statusBody.order,
-                    razorpay: statusBody.razorpay,
-                    customer: {
-                      fullName: '',
-                      email: '',
-                      phone: '',
-                    },
-                  });
-                  setPaymentPhase('awaiting_payment');
-                  setAmbiguousAttemptNotice(
-                    `Order ${statusBody.order.orderNumber} is already reserved and awaiting Razorpay payment completion.`
-                  );
-                } else if (statusBody.state === 'AUTHORIZED_AWAITING_CAPTURE') {
-                  setPaymentPhase('authorized_pending');
-                  setPaymentStatusNotice(
-                    'Your payment was authorized by your bank and is awaiting capture confirmation. Use "Check Payment Status" before retrying.'
-                  );
-                } else if (statusBody.state === 'EXPIRED' || statusBody.state === 'CANCELLED') {
-                  writeStoredAttempt(null);
-                  setPendingRazorpaySession(null);
-                  setAmbiguousAttemptNotice(null);
-                  setPaymentPhase(statusBody.state === 'EXPIRED' ? 'expired' : 'idle');
-                  setPaymentStatusNotice(
-                    statusBody.state === 'EXPIRED'
-                      ? 'Your previous payment reservation expired and reserved stock was released. Review your cart and start a new payment when ready.'
-                      : 'Your previous unpaid order was cancelled. You may submit a new order when ready.'
-                  );
-                } else if (statusBody.state === 'NOT_CREATED') {
-                  writeStoredAttempt({
-                    ...existingAttempt,
-                    status: 'idle',
-                  });
-                  setAmbiguousAttemptNotice(null);
-                }
-              })
-              .catch(() => {
-                // Keep existing ambiguous recovery notice on network failure
-              });
-          }
-        } else if (sessionOk) {
-          setRequiresSessionRefresh(false);
+        if (!user && (!sessionOk || !currentIdentityTag)) {
+          setPendingRazorpaySession(null);
+          setGuestSessionBlockedNotice(
+            'A previous order attempt has an unconfirmed status and your original guest checkout session is missing or expired. To prevent creating a duplicate order, further submissions in this session are blocked. Please contact store support to confirm your order status.'
+          );
+          setAmbiguousAttemptNotice(null);
+          setUnresolvedConflictNotice(null);
+          setIdentityChangedBlock(true);
+        } else if (!currentIdentityTag || existingAttempt.identityTag !== currentIdentityTag) {
+          setPendingRazorpaySession(null);
+          setUnresolvedConflictNotice(
+            'Your verified checkout account or session changed while a previous order attempt may still be pending confirmation. To prevent a duplicate order, silent retries and new submissions are blocked. Restore your original session or contact store support to verify your order status.'
+          );
+          setAmbiguousAttemptNotice(null);
+          setGuestSessionBlockedNotice(null);
+          setIdentityChangedBlock(true);
+        } else {
+          setAmbiguousAttemptNotice(
+            'A previous payment attempt may still be pending confirmation. Checking your order status safely recovers it without creating a duplicate.'
+          );
           setGuestSessionBlockedNotice(null);
           setUnresolvedConflictNotice(null);
           setIdentityChangedBlock(false);
-        }
 
-        if (!hasAmbiguousAttempt && appliedCouponCode && body.couponError) {
-          setAppliedCouponCode(null);
-          setPromoSuccess('');
-          setPromoError(body.couponError);
-        } else if (body.appliedCouponCode) {
-          setPromoError('');
-          setPromoSuccess(
-            `Coupon ${body.appliedCouponCode} applied (−₹${body.couponDiscount.toFixed(2)}).`
-          );
+          void fetch('/api/checkout/razorpay/status', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              requestId: existingAttempt.requestId,
+              expectedIdentityTag: currentIdentityTag,
+            }),
+          })
+            .then(async (statusRes) => {
+              const statusBody = (await statusRes.json().catch(() => null)) as {
+                exists?: boolean;
+                state?: string;
+                order?: CreatedOrderConfirmationSummary;
+                razorpay?: RazorpayModalOrderPayload | null;
+              } | null;
+              if (!active || !statusRes.ok || !statusBody) return;
+
+              if (statusBody.state === 'PAID' && statusBody.order) {
+                writeStoredAttempt(null);
+                setPendingRazorpaySession(null);
+                setAmbiguousAttemptNotice(null);
+                clearCart();
+                const params = new URLSearchParams({ orderNumber: statusBody.order.orderNumber });
+                router.push(`/order-confirmation?${params.toString()}`);
+              } else if (statusBody.state === 'PENDING_PAYMENT' && statusBody.order && statusBody.razorpay) {
+                setPendingRazorpaySession({
+                  requestId: existingAttempt.requestId,
+                  identityTag: currentIdentityTag,
+                  order: statusBody.order,
+                  razorpay: statusBody.razorpay,
+                  customer: {
+                    fullName: '',
+                    email: '',
+                    phone: '',
+                  },
+                });
+                setPaymentPhase('awaiting_payment');
+                setAmbiguousAttemptNotice(
+                  `Order ${statusBody.order.orderNumber} is already reserved and awaiting Razorpay payment completion.`
+                );
+              } else if (statusBody.state === 'AUTHORIZED_AWAITING_CAPTURE') {
+                setPaymentPhase('authorized_pending');
+                setPaymentStatusNotice(
+                  'Your payment was authorized by your bank and is awaiting capture confirmation. Use "Check Payment Status" before retrying.'
+                );
+              } else if (statusBody.state === 'EXPIRED' || statusBody.state === 'CANCELLED') {
+                writeStoredAttempt(null);
+                setPendingRazorpaySession(null);
+                setAmbiguousAttemptNotice(null);
+                setPaymentPhase(statusBody.state === 'EXPIRED' ? 'expired' : 'idle');
+                setPaymentStatusNotice(
+                  statusBody.state === 'EXPIRED'
+                    ? 'Your previous payment reservation expired and reserved stock was released. Review your cart and start a new payment when ready.'
+                    : 'Your previous unpaid order was cancelled. You may submit a new order when ready.'
+                );
+              } else if (statusBody.state === 'NOT_CREATED') {
+                writeStoredAttempt({
+                  ...existingAttempt,
+                  status: 'idle',
+                });
+                setAmbiguousAttemptNotice(null);
+              }
+            })
+            .catch(() => {
+              // Keep existing ambiguous recovery notice on network failure
+            });
         }
-      })
-      .catch((err) => {
-        if (!active) return;
-        const message =
-          err instanceof Error ? err.message : 'Unable to verify checkout pricing with the server.';
-        setValidationError(message);
-      });
+      } else if (sessionOk) {
+        setRequiresSessionRefresh(false);
+        setGuestSessionBlockedNotice(null);
+        setUnresolvedConflictNotice(null);
+        setIdentityChangedBlock(false);
+      }
+
+      if (!hasAmbiguousAttempt && appliedCouponCode && body.couponError) {
+        const clearedItems = latestLineItemsRef.current;
+        skipNextEffectKeyRef.current = buildValidationSnapshotKey(clearedItems, null);
+        setAppliedCouponCode(null);
+        setPromoSuccess('');
+        setPromoError(body.couponError);
+      } else if (body.appliedCouponCode) {
+        setPromoError('');
+        setPromoSuccess(
+          `Coupon ${body.appliedCouponCode} applied (−₹${body.couponDiscount.toFixed(2)}).`
+        );
+      }
+    });
 
     return () => {
       active = false;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
     };
-  }, [isClient, itemsPayloadKey, appliedCouponCode, setAppliedCouponCode, user, clearCart, router]);
+  }, [
+    isClient,
+    currentSnapshotKey,
+    lineItemsPayload.length,
+    appliedCouponCode,
+    setAppliedCouponCode,
+    user,
+    clearCart,
+    router,
+    validateCheckoutWithServer,
+  ]);
+
+  useEffect(() => {
+    if (
+      validationState.status !== 'rate_limited' ||
+      !validationState.retryAvailableAtMs
+    ) {
+      return;
+    }
+    const targetMs = validationState.retryAvailableAtMs;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setCooldownNowMs(now);
+      if (now >= targetMs) {
+        window.clearInterval(timer);
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [validationState.status, validationState.retryAvailableAtMs]);
+
+  const serverValidation = useMemo(
+    () =>
+      isClient ? getVerifiedResultForSnapshot(validationState, currentSnapshotKey) : null,
+    [isClient, validationState, currentSnapshotKey]
+  );
+
+  const isRateLimited =
+    validationState.status === 'rate_limited' &&
+    validationState.snapshotKey === currentSnapshotKey;
+  const isValidationErrored =
+    validationState.status === 'error' &&
+    validationState.snapshotKey === currentSnapshotKey;
+  const validationError = isRateLimited || isValidationErrored ? validationState.errorMessage : null;
+  const rateLimitRemainingSeconds = isRateLimited
+    ? getRateLimitRemainingSeconds(validationState.retryAvailableAtMs, cooldownNowMs)
+    : 0;
+  const isRecalculatingCheckout =
+    isClient &&
+    items.length > 0 &&
+    !serverValidation &&
+    !isRateLimited &&
+    !isValidationErrored;
 
   const onlinePaymentsAvailable = serverValidation?.onlinePaymentsAvailable === true;
   const onlinePaymentsUnavailableReason =
@@ -505,24 +698,35 @@ export default function CheckoutPage() {
     'Online payment via Razorpay is not yet enabled. Your cart and delivery details have been preserved.';
 
   const fallbackSubtotal = isClient ? getCartSubtotal() : 0;
-  const subtotal = serverValidation ? serverValidation.subtotal : fallbackSubtotal;
-  const shippingThreshold = serverValidation
-    ? serverValidation.freeDeliveryThreshold
-    : FREE_DELIVERY_THRESHOLD;
-  const shippingCost = serverValidation
-    ? serverValidation.shippingCost
-    : subtotal >= shippingThreshold || subtotal === 0
-      ? 0
-      : STANDARD_SHIPPING_FEE;
-  const discountAmount =
-    subtotal <= 0 ? 0 : serverValidation ? serverValidation.couponDiscount : 0;
-  const total = serverValidation
-    ? serverValidation.total
-    : Math.max(0, subtotal + shippingCost - discountAmount);
-  const activeCoupon = serverValidation?.appliedCouponCode || appliedCouponCode;
+  const pricingSummary = useMemo(
+    () =>
+      resolvePricingSummary({
+        itemsSubtotalEstimate: fallbackSubtotal,
+        activeCouponCode: serverValidation?.appliedCouponCode || appliedCouponCode,
+        verifiedResult: serverValidation,
+      }),
+    [fallbackSubtotal, serverValidation, appliedCouponCode]
+  );
+
+  const subtotal = pricingSummary.subtotal ?? pricingSummary.estimatedSubtotal;
+  const shippingCost = pricingSummary.shippingCost;
+  const discountAmount = pricingSummary.couponDiscount ?? 0;
+  const total = pricingSummary.total;
+  const activeCoupon = serverValidation
+    ? serverValidation.appliedCouponCode
+    : appliedCouponCode;
   const hasServerItemErrors = Boolean(serverValidation && serverValidation.itemErrors.length > 0);
   const hasUnavailableItems =
     items.some((item) => !isProductAvailable(item.product)) || hasServerItemErrors;
+  const hasAvailableItems = items.some((item) => isProductAvailable(item.product));
+  const isCheckoutPricingReady =
+    isClient &&
+    canProceedWithValidatedCart({
+      hasAvailableItems,
+      hasUnavailableItems,
+      validationState,
+      currentSnapshotKey,
+    });
 
   const {
     register,
@@ -560,20 +764,27 @@ export default function CheckoutPage() {
   const handleApplyPromo = async () => {
     setPromoError('');
     setPromoSuccess('');
-    const normalized = promoCode.trim().toUpperCase();
+    const normalized = normalizeValidationCouponCode(promoCode);
     if (!normalized) {
+      skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
       setAppliedCouponCode(null);
       setPromoError('Please enter a coupon code.');
+      void validateCheckoutWithServer(null, { explicitPromoAttempt: true });
       return;
     }
 
-    const result = await validateCheckoutWithServer(normalized);
+    const result = await validateCheckoutWithServer(normalized, {
+      explicitPromoAttempt: true,
+    });
     if (!result) {
       setPromoError('Unable to validate coupon right now. Your cart has been preserved.');
       return;
     }
 
     if (result.couponError || !result.appliedCouponCode) {
+      if (appliedCouponCode) {
+        skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
+      }
       setAppliedCouponCode(null);
       setPromoError(result.couponError || 'Invalid coupon code.');
       return;
@@ -587,10 +798,11 @@ export default function CheckoutPage() {
   };
 
   const handleRemovePromo = () => {
+    skipNextEffectKeyRef.current = buildValidationSnapshotKey(lineItemsPayload, null);
     setAppliedCouponCode(null);
     setPromoError('');
     setPromoSuccess('');
-    void validateCheckoutWithServer(null);
+    void validateCheckoutWithServer(null, { explicitPromoAttempt: true });
   };
 
   const handleRefreshGuestSession = async () => {
@@ -1284,14 +1496,20 @@ export default function CheckoutPage() {
               Add some organic goods to your cart before checking out!
             </p>
           </div>
-          <Link href="/shop">
-            <Button className="bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-xl px-6 py-5">
-              Browse Products
-            </Button>
+          <Link
+            href="/shop"
+            className="inline-flex items-center justify-center bg-primary hover:bg-primary/95 text-primary-foreground font-bold rounded-xl px-6 py-3.5 text-sm transition-colors"
+          >
+            Browse Products
           </Link>
         </div>
       ) : (
-        <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <form
+          onSubmit={(e) => {
+            void handleSubmit(onSubmit)(e);
+          }}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+        >
           {/* Left: Billing / Shipping / Payment Forms */}
           <div className="lg:col-span-7 space-y-8">
             {/* Shipping Info Card */}
@@ -1481,7 +1699,8 @@ export default function CheckoutPage() {
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        Complete payment securely via Razorpay. Your order is confirmed only after verified server payment settlement of ₹{total.toFixed(2)}.
+                        Complete payment securely via Razorpay. Your order is confirmed only after verified server payment settlement
+                        {total !== null ? ` of ₹${total.toFixed(2)}` : ''}.
                       </p>
                     </div>
                   </label>
@@ -1504,13 +1723,19 @@ export default function CheckoutPage() {
                   <div key={item.product.id} className="flex gap-3 items-center justify-between text-sm">
                     <div className="flex gap-2.5 items-center">
                       <div className="relative w-12 h-12 rounded-lg bg-muted overflow-hidden flex-shrink-0">
-                        <Image
-                          src={encodePublicAssetPath(item.product.image_url)}
-                          alt={item.product.name}
-                          fill
-                          className="object-cover"
-                          sizes="48px"
-                        />
+                        {item.product.image_url ? (
+                          <Image
+                            src={encodePublicAssetPath(item.product.image_url)}
+                            alt={item.product.name}
+                            fill
+                            className="object-cover"
+                            sizes="48px"
+                          />
+                        ) : (
+                          <div className="absolute inset-0 bg-gradient-to-br from-[#1e3b26]/5 to-[#b08953]/10 flex items-center justify-center text-[#1e3b26]">
+                            <Leaf className="h-4 w-4" />
+                          </div>
+                        )}
                       </div>
                       <div>
                         <h4 className="font-bold line-clamp-1">{item.product.name}</h4>
@@ -1534,7 +1759,7 @@ export default function CheckoutPage() {
                   />
                   <button
                     type="button"
-                    disabled={isValidatingCart}
+                    disabled={isValidatingCart || rateLimitRemainingSeconds > 0}
                     onClick={() => void handleApplyPromo()}
                     className="bg-secondary text-secondary-foreground text-xs font-black px-4 py-2 rounded-xl hover:bg-secondary/90 transition-colors disabled:opacity-50"
                   >
@@ -1543,7 +1768,11 @@ export default function CheckoutPage() {
                 </div>
                 {activeCoupon && (
                   <div className="flex items-center justify-between text-[11px] bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5 text-emerald-700 dark:text-emerald-300">
-                    <span className="font-mono font-bold">Applied: {activeCoupon}</span>
+                    <span className="font-mono font-bold">
+                      {pricingSummary.isVerified
+                        ? `Applied: ${activeCoupon}`
+                        : `Coupon: ${activeCoupon} (${isRecalculatingCheckout ? 'verifying...' : 'pending verification'})`}
+                    </span>
                     <button
                       type="button"
                       onClick={handleRemovePromo}
@@ -1554,11 +1783,22 @@ export default function CheckoutPage() {
                   </div>
                 )}
                 {promoError && <p className="text-[11px] font-bold text-destructive">{promoError}</p>}
-                {promoSuccess && <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">{promoSuccess}</p>}
+                {promoSuccess && pricingSummary.isVerified && (
+                  <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">{promoSuccess}</p>
+                )}
               </div>
 
-              {(syncNotice || syncError || validationError || hasUnavailableItems) && (
+              {(syncNotice || syncError || validationError || hasUnavailableItems || isRecalculatingCheckout) && (
                 <div className="space-y-2 pt-2">
+                  {isRecalculatingCheckout && (
+                    <div
+                      role="status"
+                      className="bg-muted/40 border border-border rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground flex items-center gap-2"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary flex-shrink-0" />
+                      <span>Verifying authoritative checkout totals...</span>
+                    </div>
+                  )}
                   {syncNotice && !syncError && (
                     <div className="bg-primary/5 border border-primary/20 rounded-xl p-3 text-xs font-medium text-foreground flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-primary flex-shrink-0" />
@@ -1566,10 +1806,19 @@ export default function CheckoutPage() {
                     </div>
                   )}
                   {(syncError || validationError) && (
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-                      <div className="flex items-center gap-2 font-medium">
+                    <div
+                      role="alert"
+                      className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300"
+                    >
+                      <div className="flex items-center gap-2 font-medium min-w-0">
                         <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                        <span>{validationError || 'Unable to verify live inventory right now. Cart items preserved.'}</span>
+                        <span>
+                          {validationError || 'Unable to verify live inventory right now.'}{' '}
+                          {isRateLimited && rateLimitRemainingSeconds > 0
+                            ? `Retry available in ${rateLimitRemainingSeconds}s. `
+                            : ''}
+                          Cart items preserved.
+                        </span>
                       </div>
                       <button
                         type="button"
@@ -1577,11 +1826,13 @@ export default function CheckoutPage() {
                           void syncWithSupabase();
                           void validateCheckoutWithServer(appliedCouponCode);
                         }}
-                        disabled={isSyncing || isValidatingCart}
-                        className="inline-flex items-center gap-1 font-bold hover:underline flex-shrink-0"
+                        disabled={isSyncing || isValidatingCart || rateLimitRemainingSeconds > 0}
+                        className="inline-flex items-center gap-1 font-bold hover:underline flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${(isSyncing || isValidatingCart) ? 'animate-spin' : ''}`} />
-                        Retry
+                        {rateLimitRemainingSeconds > 0
+                          ? `Retry in ${rateLimitRemainingSeconds}s`
+                          : 'Retry'}
                       </button>
                     </div>
                   )}
@@ -1604,16 +1855,22 @@ export default function CheckoutPage() {
               {/* Price Details */}
               <div className="space-y-2 text-sm pt-4 border-t border-border">
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Cart Subtotal</span>
+                  <span>{pricingSummary.isVerified ? 'Cart Subtotal' : 'Estimated Subtotal'}</span>
                   <span className="font-semibold text-foreground">₹{subtotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">
                   <span>Delivery Charge</span>
                   <span className="font-semibold text-foreground">
-                    {shippingCost === 0 ? 'FREE' : `₹${shippingCost.toFixed(2)}`}
+                    {shippingCost === null
+                      ? isRecalculatingCheckout
+                        ? 'Verifying...'
+                        : 'Unverified'
+                      : shippingCost === 0
+                        ? 'FREE'
+                        : `₹${shippingCost.toFixed(2)}`}
                   </span>
                 </div>
-                {discountAmount > 0 && (
+                {pricingSummary.isVerified && discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                     <span className="flex items-center gap-1">
                       <Sparkles className="h-3.5 w-3.5 fill-current" />
@@ -1624,7 +1881,13 @@ export default function CheckoutPage() {
                 )}
                 <div className="flex justify-between text-base font-black pt-3 border-t border-border">
                   <span>Order Total</span>
-                  <span className="text-primary text-lg">₹{total.toFixed(2)}</span>
+                  <span className="text-primary text-lg">
+                    {total !== null
+                      ? `₹${total.toFixed(2)}`
+                      : isRecalculatingCheckout
+                        ? 'Verifying...'
+                        : 'Verification required'}
+                  </span>
                 </div>
               </div>
 
@@ -1734,6 +1997,7 @@ export default function CheckoutPage() {
                 type="submit"
                 disabled={
                   !onlinePaymentsAvailable ||
+                  !isCheckoutPricingReady ||
                   isSubmitting ||
                   isCancellingOrder ||
                   isValidatingCart ||

@@ -74,7 +74,7 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
             animate={{ opacity: 0.5 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 z-50 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/60 z-[70] backdrop-blur-sm"
           />
 
           {/* Drawer container */}
@@ -83,7 +83,7 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'tween', duration: 0.3 }}
-            className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-background border-l border-border shadow-2xl z-50 flex flex-col"
+            className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-background border-l border-border shadow-2xl z-[70] flex flex-col"
           >
             {/* Header */}
             <div className="p-6 border-b border-border flex items-center justify-between">
@@ -292,16 +292,20 @@ export function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
                       </p>
                     </>
                   ) : (
-                    <Link href="/checkout" onClick={onClose} className="w-full">
-                      <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-6 rounded-xl shadow-md">
-                        Proceed to Checkout
-                      </Button>
+                    <Link
+                      href="/checkout"
+                      onClick={onClose}
+                      className="w-full inline-flex items-center justify-center bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3.5 px-4 rounded-xl shadow-md text-sm transition-colors"
+                    >
+                      Proceed to Checkout
                     </Link>
                   )}
-                  <Link href="/cart" onClick={onClose} className="w-full">
-                    <Button variant="outline" className="w-full border-border hover:bg-muted font-bold py-5 rounded-xl text-xs">
-                      View Full Cart Page
-                    </Button>
+                  <Link
+                    href="/cart"
+                    onClick={onClose}
+                    className="w-full inline-flex items-center justify-center border border-border bg-background hover:bg-muted font-bold py-3 px-4 rounded-xl text-xs transition-colors"
+                  >
+                    View Full Cart Page
                   </Link>
                   <Button variant="ghost" onClick={onClose} className="w-full text-xs text-muted-foreground">
                     Continue Shopping
